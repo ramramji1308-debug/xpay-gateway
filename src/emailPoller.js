@@ -4,6 +4,7 @@ import { parseCreditMessage } from './parser.js';
 import { firePaymentCallback } from './callback.js';
 import { parseWithAI } from './aiParser.js';
 import { expireOldOrders, matchOrderForTransaction, readDb, writeDb } from './store.js';
+import { notifyTelegram } from './notify.js';
 
 function addEvidence(db, ev) {
   db.evidence ||= [];
@@ -153,7 +154,21 @@ export function startEmailPoller({ expiryMinutes = 15 } = {}) {
         if (acc.status === 'disconnected' || !acc.user || !acc.appPassword) continue;
         const folders = acc.syncSpam === false ? ['INBOX'] : FOLDERS_TO_CHECK;
         await pollGmailOnce({ user: acc.user, pass: acc.appPassword, expiryMinutes, folders, accountId: acc.id })
-          .catch((e) => console.error(`Email poller (${acc.user}) error:`, e.message));
+          .catch((e) => {
+            console.error(`Email poller (${acc.user}) error:`, e.message);
+            // Roz ek baar alert (spam rokne ke liye)
+            try {
+              const dbA = readDb();
+              const accNow = (dbA.emailAccounts || []).find((a) => a.id === acc.id);
+              const todayKey = new Date().toDateString();
+              if (accNow && accNow._syncAlertDate !== todayKey) {
+                accNow._syncAlertDate = todayKey;
+                accNow.status = 'error';
+                writeDb(dbA);
+                notifyTelegram(`📧 <b>XPAY Email Sync Error</b>\nAccount: ${acc.user}\nError: ${String(e.message).slice(0, 160)}`).catch(() => {});
+              }
+            } catch {}
+          });
       }
     } catch (err) {
       console.error('Email poller error:', err.message);

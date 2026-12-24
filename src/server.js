@@ -25,7 +25,10 @@ const BUSINESS_NAME = process.env.BUSINESS_NAME || MERCHANT_NAME;
 let ORDER_EXPIRY_MINUTES = Number(process.env.ORDER_EXPIRY_MINUTES) || 5; // master settings se runtime badal sakta hai
 
 app.use(cors());
-app.use((req, _res, next) => { if (req.url.startsWith('/api/v1/')) req.url = req.url.replace('/api/v1', '/api'); next(); });
+app.use((req, res, next) => {
+  if (req.url.startsWith('/api/v1/')) { req.url = req.url.replace('/api/v1', '/api'); res.set('X-Api-Version', '1'); }
+  next();
+});
 app.use(express.json({ limit: '2mb' })); // QR image upload (base64) ke liye
 
 // ---------- API request logs ----------
@@ -303,6 +306,15 @@ function flagSuspicious(db, order, reason) {
   if (!order.bankConfirmed) order.txStatus = 'MANUAL_REVIEW';
   order.suspiciousReasons = [...new Set([...(order.suspiciousReasons || []), reason])];
   addAlert(db, { type: 'SUSPICIOUS_ORDER', partnerId: order.partnerId || 'master', ref: order.orderId, detail: `${reason} · ₹${order.amount}` });
+}
+
+function alertBoth(title, lines, email) {
+  notifyTelegram(`${title}\n${(lines || []).filter(Boolean).join('\n')}`).catch(() => {});
+  if (email) sendEmail({ to: email, subject: title.replace(/<[^>]+>/g, ''), text: (lines || []).filter(Boolean).join('\n') }).catch(() => {});
+}
+function partnerEmail(db, partnerId) {
+  const p = (db.partners || []).find((x) => x.id === partnerId);
+  return p?.email || ADMIN_EMAIL;
 }
 
 function scopedList(req, list, pidField = 'partnerId') {
@@ -606,6 +618,17 @@ app.post('/api/orders', requireAuth, requirePermission('createOrder'), (req, res
 
   if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
     return res.status(400).json({ ok: false, error: 'Valid positive amount is required' });
+  }
+  if (parsedAmount > 10000000) return res.status(400).json({ ok: false, error: 'Amount zyada hai (max 1,00,00,000)' });
+  if (callbackUrl) {
+    try { const u = new URL(callbackUrl); if (!['http:', 'https:'].includes(u.protocol)) throw new Error('bad protocol'); }
+    catch { return res.status(400).json({ ok: false, error: 'callbackUrl sahi URL nahi hai (https://… format me dalo)' }); }
+  }
+  if (merchantOrderId !== null && merchantOrderId !== undefined && String(merchantOrderId).length > 64) {
+    return res.status(400).json({ ok: false, error: 'merchantOrderId 64 character se lamba nahi ho sakta' });
+  }
+  if (metadata !== null && typeof metadata === 'object' && JSON.stringify(metadata).length > 4000) {
+    return res.status(400).json({ ok: false, error: 'metadata bahut bada hai (max 4KB)' });
   }
 
   const db = readDb();
@@ -1155,10 +1178,10 @@ app.put('/api/settlements/:id', requireAuth, requireAdminPerm('finance'), (req, 
   st.status = status;
   if (status === 'SETTLED') st.settledAt = new Date().toISOString();
   if (status === 'FAILED') {
-    notifyTelegram(`⚠️ <b>XPAY Settlement FAILED</b>\n${st.id} · ${st.partnerId} · ₹${st.amount}`).catch(() => {});
+    alertBoth('⚠️ XPAY Settlement FAILED', [`Settlement: ${st.id}`, `Merchant: ${st.partnerId}`, `Amount: ₹${st.amount}`], partnerEmail(db, st.partnerId));
   }
   if (status === 'SETTLED') {
-    notifyTelegram(`🏦 <b>XPAY Settlement Done</b>\n${st.id} · ${st.partnerId} · ₹${st.amount}`).catch(() => {});
+    alertBoth('🏦 XPAY Settlement Done', [`Settlement: ${st.id}`, `Merchant: ${st.partnerId}`, `Amount: ₹${st.amount}`], partnerEmail(db, st.partnerId));
     const _p = (db.partners || []).find((x) => x.id === st.partnerId);
     const _url = _p?.callbackUrl || db.masterSettings?.callbackUrl;
     if (_url) fireEventCallback({ url: _url, secret: _p?.apiSecret || _p?.apiKey || API_KEY, payload: { event: 'settlement.settled', settlementId: st.id, partnerId: st.partnerId, amount: st.amount, status: 'SETTLED' } }).catch(() => {});
@@ -1218,7 +1241,7 @@ app.put('/api/refunds/:id', requireAuth, requireAdminPerm('finance'), (req, res)
   logAudit(db, req.account, 'REFUND_' + status, refund.id);
   writeDb(db);
   if (status === 'APPROVED') {
-    notifyTelegram(`↩️ <b>XPAY Refund Approved</b>\n${refund.id} · Order ${refund.orderId} · ₹${refund.amount}`).catch(() => {});
+    alertBoth('↩️ XPAY Refund Approved', [`Refund: ${refund.id}`, `Order: ${refund.orderId}`, `Amount: ₹${refund.amount}`], partnerEmail(db, refund.partnerId));
     const _partner = (db.partners || []).find((x) => x.id === refund.partnerId);
     const _order = db.orders.find((o) => o.orderId === refund.orderId);
     if (_order?.callbackUrl) fireEventCallback({ url: _order.callbackUrl, secret: callbackSecretFor(_order, db), payload: { event: 'refund.approved', refundId: refund.id, orderId: refund.orderId, merchantOrderId: _order.merchantOrderId || null, amount: refund.amount, status: 'APPROVED' } }).catch(() => {});
@@ -1320,6 +1343,7 @@ app.post('/api/devices/:id/revoke', requireAuth, (req, res) => {
   if (!dev) return res.status(404).json({ ok: false, error: 'Device nahi mila' });
   if (req.account.role !== 'master' && dev.partnerId !== req.account.id) return res.status(403).json({ ok: false, error: 'Haq nahi hai' });
   dev.revoked = true;
+  alertBoth('📱 XPAY Device Disconnected', [`Device: ${dev.id}`, `Merchant: ${dev.partnerId}`, 'Device revoke ho gaya hai — phone ab evidence nahi bhejega.'], partnerEmail(db, dev.partnerId));
   logAudit(db, req.account, 'DEVICE_REVOKED', dev.id);
   writeDb(db);
   res.json({ ok: true, deviceId: dev.id, revoked: true });
@@ -1883,6 +1907,56 @@ app.get('/api/reconciliation.csv', requireAuth, requireAdminPerm('finance'), (_r
     .send(toCsv(rows, ['orderId', 'partnerId', 'amount', 'utr', 'bankConfirmed', 'paidAt']));
 });
 
+// ---------- PSP / Bank webhook (licensed partner se final confirmation) ----------
+app.post('/api/psp/webhook', (req, res) => {
+  const secret = process.env.PSP_WEBHOOK_SECRET || '';
+  if (!secret) return res.status(503).json({ ok: false, error: 'PSP webhook configured nahi hai (PSP_WEBHOOK_SECRET env set karo)' });
+  if (req.headers['x-psp-secret'] !== secret) return res.status(401).json({ ok: false, error: 'Invalid PSP secret' });
+  const { orderId, utr, amount } = req.body || {};
+  const db = readDb();
+  const order = db.orders.find((o) => o.orderId === orderId);
+  if (!order) return res.status(404).json({ ok: false, error: 'Order nahi mila' });
+  if (amount !== undefined && Number(amount) !== order.amount) {
+    return res.status(400).json({ ok: false, error: 'Amount mismatch — PSP amount order amount se alag hai' });
+  }
+  if (order.status !== 'PAID') {
+    return res.status(400).json({ ok: false, error: 'Order PAID evidence pehle hona chahiye, phir bank confirm hoga' });
+  }
+  order.bankConfirmed = true;
+  order.verificationStatus = 'BANK_CONFIRMED';
+  order.txStatus = 'SUCCESS';
+  order.bankConfirmedAt = new Date().toISOString();
+  if (utr) { order.bankUtr = String(utr); order.utr = String(utr); }
+  logAudit(db, { email: 'psp-webhook', role: 'psp' }, 'PSP_BANK_CONFIRMED', order.orderId);
+  writeDb(db);
+  if (order.callbackUrl) {
+    fireEventCallback({ url: order.callbackUrl, secret: callbackSecretFor(order, db), payload: { event: 'payment.confirmed', eventId: `evt_conf_${order.orderId}`, orderId: order.orderId, merchantOrderId: order.merchantOrderId || null, amount: order.amount, utr: order.bankUtr || order.utr || null, txStatus: 'SUCCESS', bankConfirmed: true } }).catch(() => {});
+  }
+  broadcastEvent({ type: 'payment.confirmed', orderId: order.orderId, partnerId: order.partnerId || 'master', amount: order.amount, at: new Date().toISOString() });
+  res.json({ ok: true, orderId: order.orderId, txStatus: 'SUCCESS', bankConfirmed: true });
+});
+
+// ---------- Webhook test (merchant apni callback URL check kare) ----------
+app.post('/api/webhook/test', requireAuth, async (req, res) => {
+  const db = readDb();
+  const settings = accountSettings(req.account, db);
+  const url = req.body?.url || settings.callbackUrl;
+  if (!url) return res.status(400).json({ ok: false, error: 'Pehle callback/webhook URL set karo (Settings me) ya body me url bhejo' });
+  try { new URL(url); } catch { return res.status(400).json({ ok: false, error: 'URL sahi nahi hai' }); }
+  const secret = req.account.role === 'partner'
+    ? (process.env.WEBHOOK_SECRET || req.account.partner?.apiSecret || req.account.partner?.apiKey || API_KEY)
+    : (process.env.WEBHOOK_SECRET || API_KEY);
+  const result = await fireEventCallback({
+    url, secret,
+    payload: { event: 'test.ping', eventId: `evt_test_${Date.now()}`, message: 'XPAY webhook test — ye sirf connectivity check hai, koi payment nahi hua.', at: new Date().toISOString() },
+  });
+  const db2 = readDb();
+  db2.webhookLogs ||= [];
+  db2.webhookLogs.unshift({ id: `WHK_${crypto.randomBytes(4).toString('hex').toUpperCase()}`, orderId: 'TEST', partnerId: req.account.id, url, delivered: result.delivered, attempts: result.attempts, at: new Date().toISOString() });
+  writeDb(db2);
+  res.json({ ok: true, delivered: result.delivered, attempts: result.attempts, url });
+});
+
 // ---------- Sandbox simulate (sirf test; apne order ke liye) ----------
 app.post('/api/test/simulate-credit', requireAuth, async (req, res) => {
   const db = readDb();
@@ -1923,6 +1997,19 @@ app.listen(PORT, '0.0.0.0', () => {
     } catch {}
   }, 60000);
   setInterval(() => {
+    try { // device offline alert (24h se sync nahi)
+      const db0 = readDb();
+      const todayKey = new Date().toDateString();
+      let changed = false;
+      for (const d of db0.devices || []) {
+        if (d.revoked || !d.lastSyncAt) continue;
+        if (Date.now() - new Date(d.lastSyncAt).getTime() > 24 * 60 * 60 * 1000 && d._offlineAlertDate !== todayKey) {
+          d._offlineAlertDate = todayKey; changed = true;
+          alertBoth('📱 XPAY Device Offline', [`Device: ${d.id}`, `Merchant: ${d.partnerId}`, `Last sync: ${d.lastSyncAt}`], partnerEmail(db0, d.partnerId));
+        }
+      }
+      if (changed) writeDb(db0);
+    } catch {}
     try {
       const db = readDb();
       const before = new Set(db.orders.filter((o) => o.status === 'PENDING').map((o) => o.orderId));
@@ -1930,7 +2017,8 @@ app.listen(PORT, '0.0.0.0', () => {
         const newly = db.orders.filter((o) => o.status === 'EXPIRED' && before.has(o.orderId));
         writeDb(db);
         for (const o of newly.slice(0, 5)) {
-          notifyTelegram(`❌ <b>XPAY Payment Failed/Expired</b>\nOrder ${o.orderId} · ₹${o.amount} · ${o.partnerId || 'master'}`).catch(() => {});
+          alertBoth('❌ XPAY Payment Failed/Expired', [`Order: ${o.orderId}`, `Amount: ₹${o.amount}`, `Merchant: ${o.partnerId || 'master'}`], partnerEmail(db, o.partnerId || 'master'));
+          if (o.callbackUrl) fireEventCallback({ url: o.callbackUrl, secret: callbackSecretFor(o, db), payload: { event: 'payment.failed', eventId: `evt_failed_${o.orderId}`, orderId: o.orderId, merchantOrderId: o.merchantOrderId || null, amount: o.amount, status: 'EXPIRED' } }).catch(() => {});
         }
       }
     } catch {}

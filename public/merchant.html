@@ -142,6 +142,7 @@
       <div class="row" style="margin-top:12px">
         <label>Callback / Webhook URL<input id="setCallback" placeholder="https://meri-website.com/payment-callback"></label>
         <button id="saveCallback">Save</button>
+        <button class="sec" id="testWebhookBtn" type="button">🔔 Webhook Test Bhejo</button>
       </div>
       <label style="margin-top:12px">Allowed IPs (comma se, khali = sab chalega)<input id="setIps" placeholder="1.2.3.4, 5.6.7.8"></label>
       <button class="sec" id="saveIps" style="margin-top:10px">IP List Save</button>
@@ -420,6 +421,13 @@ $('exportCsv').onclick = async () => {
   const r = await fetch('/api/transactions.csv?' + txQuery().slice(1), { headers: H() });
   const blob = await r.blob();
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'transactions.csv'; a.click();
+};
+$('testWebhookBtn').onclick = async () => {
+  const r = await fetch('/api/webhook/test', { method: 'POST', headers: H(), body: JSON.stringify({}) });
+  const j = await r.json();
+  $('apiMsg').style.color = r.ok && j.delivered ? '#4ade80' : '#f87171';
+  $('apiMsg').textContent = r.ok ? (j.delivered ? '✅ Webhook test pahunch gaya (' + j.attempts + ' try me)!' : '❌ Webhook nahi pahuncha — URL/server check karo (logs dekho).') : '❌ ' + (j.error || 'Fail');
+  loadLogs();
 };
 $('saveCallback').onclick = async () => { const j = await (await fetch('/api/settings', { method: 'PUT', headers: H(), body: JSON.stringify({ callbackUrl: $('setCallback').value.trim() }) })).json();
   $('apiMsg').textContent = j.ok ? '✅ Webhook URL save ho gaya' : '❌ ' + j.error; };

@@ -79,5 +79,77 @@ curl -X POST http://localhost:3000/api/orders \
 <tr><td><code>GET /api/orders</code> · <code>/api/stats</code></td><td>Orders aur dashboard numbers (partner apna hi dekhega)</td></tr>
 <tr><td><code>POST /api/partners</code></td><td>Sirf master: naya partner banao, uski API key milegi</td></tr>
 <tr><td><code>POST /api/orders/:id/cancel</code></td><td>Order band karo</td></tr></table>
+
+<h2>7. Poore Endpoints (API v1)</h2>
+<p>Sab endpoints <code>/api/</code> par bhi chalenge aur <code>/api/v1/</code> par bhi. Har response me <code>X-Api-Version: 1</code> header aayega.</p>
+<table>
+<tr><th>Endpoint</th><th>Kaam</th><th>Auth</th></tr>
+<tr><td><code>POST /api/orders</code></td><td>Payment banao → <code>orderId, upiLink, payUrl</code>. Body: <code>{amount, merchantOrderId?, callbackUrl?, expiryMinutes?, upiAccountId?, metadata?}</code></td><td>API key</td></tr>
+<tr><td><code>GET /api/orders/:id/qr.png</code></td><td>Order ka UPI QR image (dynamic ya uploaded)</td><td>Public</td></tr>
+<tr><td><code>GET /api/orders/:id</code></td><td>Status check — <code>status, txStatus, paid, utr, bankConfirmed</code></td><td>Public</td></tr>
+<tr><td><code>GET /api/transactions?search=&amp;from=&amp;to=&amp;minAmount=&amp;maxAmount=</code></td><td>Transaction list (filters ke saath)</td><td>API key</td></tr>
+<tr><td><code>POST /api/refunds</code></td><td>Refund initiate — <code>{orderId, amount?, reason?}</code> (admin approve karega)</td><td>API key</td></tr>
+<tr><td><code>GET /api/refunds/:id</code></td><td>Refund status</td><td>API key</td></tr>
+<tr><td><code>GET /api/balance</code></td><td><code>balance, availableBalance, settledTotal, pendingSettlements</code></td><td>API key</td></tr>
+<tr><td><code>GET /api/settlements</code></td><td>Settlement history</td><td>API key</td></tr>
+<tr><td><code>POST /api/webhook/test</code></td><td>Apni callback URL par test ping bhejo (connection check)</td><td>API key</td></tr>
+<tr><td><code>POST /api/test/simulate-credit</code></td><td>Sandbox: apne pending order par test credit simulate karo</td><td>API key</td></tr>
+<tr><td><code>GET /api/transactions.csv</code> · <code>/api/orders.csv</code></td><td>CSV/Excel export (filters lagu hote hain)</td><td>API key</td></tr>
+</table>
+
+<h2>8. Webhook Events aur Signature Verify</h2>
+<p>Callback URL par ye events aate hain (HMAC-SHA256, header <code>x-gateway-signature: sha256=…</code>):</p>
+<table>
+<tr><th>Event</th><th>Kab aata hai</th></tr>
+<tr><td><code>payment.paid</code></td><td>Payment evidence (SMS/notification/email) match hua — <code>eventId</code> se duplicate roko, <code>bankConfirmed</code> false ho sakta hai</td></tr>
+<tr><td><code>payment.confirmed</code></td><td>Bank/PSP se final confirmation mili (txStatus SUCCESS)</td></tr>
+<tr><td><code>payment.failed</code></td><td>Order expire ho gaya bina payment ke</td></tr>
+<tr><td><code>refund.approved</code></td><td>Refund approve hua</td></tr>
+<tr><td><code>settlement.settled</code></td><td>Settlement complete mark hua</td></tr>
+<tr><td><code>test.ping</code></td><td>Webhook test button se</td></tr>
+</table>
+<pre>// Node.js
+const crypto = require('crypto');
+function verify(rawBody, signature, secret) {
+  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature || ''));
+}
+// PHP: hash('sha256', $rawBody) ko hash_hmac('sha256', $rawBody, $secret) se compare karo
+// Python: hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()</pre>
+<p>Har event me <code>eventId</code> hota hai — apne system me isko unique rakho taaki retry (3 baar) par duplicate processing na ho.</p>
+
+<h2>9. Idempotency, Rate Limit aur Errors</h2>
+<div class="step"><b>Idempotency:</b> wahi <code>merchantOrderId</code> dobara bhejne par purana order hi return hoga — naya order/double charge nahi banta.</div>
+<div class="step"><b>Rate limits:</b> orders 60/min per account, login 20/min, poori API 600/min per IP. Zyada ho to <code>429</code> aayega.</div>
+<table>
+<tr><th>Code</th><th>Matlab</th></tr>
+<tr><td><code>400</code></td><td>Validation error (amount/URL galat)</td></tr>
+<tr><td><code>401</code></td><td>API key/token galat ya missing</td></tr>
+<tr><td><code>403</code></td><td>Permission band hai ya IP whitelist me nahi</td></tr>
+<tr><td><code>404</code></td><td>Order/merchant nahi mila</td></tr>
+<tr><td><code>429</code></td><td>Rate limit / login lockout</td></tr>
+<tr><td><code>503</code></td><td>PSP webhook configured nahi (PSP_WEBHOOK_SECRET khali)</td></tr>
+</table>
+
+<h2>10. Sandbox Testing (bina asli paise ke)</h2>
+<pre># 1) Test order banao
+curl -X POST https://your-domain.com/api/orders -H "x-api-key: KEY" \
+  -d '{"amount": 100, "merchantOrderId": "TEST_1"}'
+
+# 2) Payment simulate karo (apne pending order par)
+curl -X POST https://your-domain.com/api/test/simulate-credit -H "x-api-key: KEY" \
+  -d '{"orderId": "XPAY_XXXXXXXX"}'
+# -> matched=true, order PAID (evidence). Ye sandbox hai, asli paisa nahi aaya.</pre>
+<p>Ya merchant panel me order banakar <b>"🧪 Sandbox Test"</b> button dabao. Sandbox credits evidence me <code>source: sandbox</code> mark hote hain.</p>
+
+<h2>11. Bank / PSP Final Confirmation</h2>
+<p>Evidence (SMS/email/notification) match hone par order <code>EVIDENCE_RECEIVED</code> hota hai. Final <code>SUCCESS</code> bank/PSP confirmation se hota hai — licensed PSP apni taraf se is endpoint ko call karega:</p>
+<pre>POST /api/psp/webhook
+Header: x-psp-secret: &lt;PSP_WEBHOOK_SECRET env value&gt;
+Body: {"orderId":"XPAY_XXXXXXXX","utr":"612345678901","amount":100}
+-&gt; {ok:true, txStatus:"SUCCESS", bankConfirmed:true}
+Phir merchant ko payment.confirmed webhook jayega.</pre>
+<p>PSP key server env me <code>PSP_WEBHOOK_SECRET</code> set hoti hai; khali ho to endpoint saaf 503 dega (koi fake confirmation nahi).</p>
+
 </body>
 </html>

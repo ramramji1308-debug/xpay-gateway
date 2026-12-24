@@ -20,6 +20,10 @@
   code{background:#f1f5f9;padding:2px 6px;border-radius:6px;word-break:break-all}
   .ok{color:#15803d;font-weight:800;font-size:22px} .err{color:#b91c1c;font-weight:700}
   .timer{font-weight:700;color:#b45309}
+  .apps{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}
+  .apps a{background:#eef2ff;color:#3730a3;text-decoration:none;font-weight:700;font-size:13px;padding:8px 12px;border-radius:20px}
+  .spin{display:inline-block;width:16px;height:16px;border:3px solid #c7d2fe;border-top-color:#4f46e5;border-radius:50%;animation:spin 0.9s linear infinite;vertical-align:-3px;margin-right:7px}
+  @keyframes spin{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
@@ -32,10 +36,17 @@
   <img class="qr" id="qr" alt="UPI QR code" />
   <div class="muted">Scan with GPay / PhonePe / Paytm / BharatPe / BHIM</div>
   <a class="btn" id="upiBtn" href="#">Pay with UPI App</a>
+  <div class="apps" id="upps">
+    <a id="appGpay" href="#">Google Pay</a>
+    <a id="appPhonepe" href="#">PhonePe</a>
+    <a id="appPaytm" href="#">Paytm</a>
+    <a id="appFam" href="#">FamPay</a>
+    <a id="appBhim" href="#">BHIM</a>
+  </div>
   <button class="copy" id="copyBtn">Copy UPI ID</button>
   <div class="muted" style="margin-top:10px">UPI ID: <code id="upiId">—</code></div>
   <p class="muted">Order: <code id="oid">—</code><br>Expires in <span class="timer" id="timer">—</span></p>
-  <p id="status" class="muted">Payment ka wait ho raha hai… payment aate hi auto-confirm ho jayega.</p>
+  <p id="status" class="muted"><span class="spin"></span>Processing… payment ka wait ho raha hai. Payment aate hi auto-confirm ho jayega.</p>
   <div id="footerText" class="muted" style="margin-top:14px;font-size:12px"></div>
 </div></div>
 <script>
@@ -63,7 +74,14 @@ async function load() {
   $('qr').src = '/api/orders/' + orderId + '/qr.png';
   expiresAt = o.expiresAt ? new Date(o.expiresAt).getTime() : null;
   const tn = encodeURIComponent(orderId);
-  $('upiBtn').href = `upi://pay?pa=${encodeURIComponent(cfg.upiId)}&pn=${encodeURIComponent(cfg.merchantName||'')}&am=${Number(o.amount).toFixed(2)}&cu=INR&tn=${tn}`;
+  const _q = `pa=${encodeURIComponent(cfg.upiId)}&pn=${encodeURIComponent(cfg.merchantName||'')}&am=${Number(o.amount).toFixed(2)}&cu=INR&tn=${tn}`;
+  $('upiBtn').href = `upi://pay?${_q}`;
+  const _intent = pkg => `intent://pay?${_q}#Intent;scheme=upi;package=${pkg};end`;
+  $('appGpay').href = _intent('com.google.android.apps.nbu.paisa');
+  $('appPhonepe').href = _intent('com.phonepe.app');
+  $('appPaytm').href = _intent('net.one97.paytm');
+  $('appFam').href = _intent('com.fampay.in');
+  $('appBhim').href = _intent('npci.upi.myupi');
 
   $('copyBtn').onclick = () => { navigator.clipboard.writeText(cfg.upiId); $('copyBtn').textContent = 'Copied ✓'; setTimeout(()=>$('copyBtn').textContent='Copy UPI ID',1500); };
   tick(); timer = setInterval(tick, 3000);
