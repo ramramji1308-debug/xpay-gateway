@@ -75,6 +75,9 @@
       <a href="#evidenceCard">🔍 Evidence</a>
       <a href="#devicesCard">📱 Devices</a>
       <a href="#ticketsCard">🎫 Tickets</a>
+      <a href="#disputesCard">⚖️ Disputes</a>
+      <a href="#reconCard">🏦 Reconciliation</a>
+      <a href="#logsCard">📜 Logs</a>
       <a href="/docs">📖 API Docs</a>
       <a href="/merchant">🏪 Merchant Panel</a>
     </nav>
@@ -159,6 +162,14 @@
         <label>Merchant Name (auto QR par)<input id="setMerchant"></label>
         <label>Callback URL<input id="setCallback" placeholder="https://apki-website.com/payment-callback"></label>
       </div>
+      <div class="row" style="margin-top:14px">
+        <label>🌐 Global Daily Limit ₹ (master)<input id="gDaily" type="number" placeholder="khali = unlimited"></label>
+        <label>🌐 Global Monthly Limit ₹<input id="gMonthly" type="number"></label>
+        <label>Order Expiry (minutes)<input id="gExpiry" type="number" min="1" max="120"></label>
+        <label>Bank/PSP Provider (config)<input id="pspProvider" placeholder="jaise: HDFC PG / Razorpay (licensed)"></label>
+        <label>PSP Account Ref<input id="pspRef"></label>
+        <label>PSP Mode<select id="pspMode"><option value="disabled">Disabled</option><option value="test">Test</option><option value="live">Live (config only)</option></select></label>
+      </div>
       <button id="saveSettings" style="margin-top:14px">💾 Save Karo</button>
       <div id="setMsg" class="okmsg"></div>
     </div>
@@ -175,7 +186,7 @@
       </div>
       <div style="margin-top:12px"><b style="font-size:14px">🔐 Merchant Permissions</b>
         <p class="sub">Jo band karoge wo option merchant panel me gayab + server par block ho jayega.</p>
-        <div class="row" id="createPerms"><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="createOrder" checked> Payment link / order banana</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="qrUpload" checked> QR + Logo upload</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="settings" checked> Apni settings badalna (UPI, callback)</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="devices" checked> Device register karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="refunds" checked> Refund request karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="settlementsView" checked> Settlement history dekhna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="tickets" checked> Support ticket</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="apiKeys" checked> API key/secret dekhna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="twoFactor" checked> 2FA on/off karna</label></div>
+        <div class="row" id="createPerms"><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="createOrder" checked> Payment link / order banana</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="qrUpload" checked> QR + Logo upload</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="settings" checked> Apni settings badalna (UPI, callback)</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="devices" checked> Device register karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="refunds" checked> Refund request karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="settlementsView" checked> Settlement history dekhna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="tickets" checked> Support ticket</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="apiKeys" checked> API key/secret dekhna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="twoFactor" checked> 2FA on/off karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="disputes" checked> Dispute banana</label></div>
       </div>
       <div class="row">
         <label>Partner Name<input id="pName"></label>
@@ -201,8 +212,21 @@
         <label>Status<select id="eStatus"><option value="active">Active</option><option value="pending">Pending</option><option value="suspended">Suspended</option></select></label>
         <label>Callback URL<input id="eCallback"></label>
       </div>
+      <div class="row" style="margin-top:10px">
+        <label>PAN<input id="ePan"></label>
+        <label>GSTIN<input id="eGstin"></label>
+        <label>Bank Last4<input id="eBankLast4"></label>
+        <label>IFSC<input id="eIfsc"></label>
+        <label>KYC Status<select id="eKycStatus"><option value="pending">Pending</option><option value="verified">Verified</option><option value="rejected">Rejected</option></select></label>
+        <label>Plan<select id="ePlan"><option value="free">Free</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label>
+        <label>Plan Price ₹<input id="ePlanPrice" type="number" step="0.01"></label>
+        <label>Settlement Cycle<select id="eCycle"><option value="manual">Manual</option><option value="T+0">T+0 (auto record)</option><option value="T+1">T+1 (auto record)</option></select></label>
+        <label class="chk" style="flex:0 1 auto"><input id="eAutoSettle" type="checkbox" style="width:auto;margin:0"> Auto settlement ON</label>
+        <label style="flex:0 1 auto">KYC Document (photo)<input id="eKycFile" type="file" accept="image/png,image/jpeg,image/webp"></label>
+        <span id="eKycNote" class="sub"></span>
+      </div>
       <div style="margin-top:12px"><b style="font-size:14px">🔐 Permissions</b>
-        <div class="row" id="editPerms" style="margin-top:8px"><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="createOrder" checked> Payment link / order banana</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="qrUpload" checked> QR + Logo upload</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="settings" checked> Apni settings badalna (UPI, callback)</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="devices" checked> Device register karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="refunds" checked> Refund request karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="settlementsView" checked> Settlement history dekhna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="tickets" checked> Support ticket</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="apiKeys" checked> API key/secret dekhna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="twoFactor" checked> 2FA on/off karna</label></div>
+        <div class="row" id="editPerms" style="margin-top:8px"><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="createOrder" checked> Payment link / order banana</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="qrUpload" checked> QR + Logo upload</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="settings" checked> Apni settings badalna (UPI, callback)</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="devices" checked> Device register karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="refunds" checked> Refund request karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="settlementsView" checked> Settlement history dekhna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="tickets" checked> Support ticket</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="apiKeys" checked> API key/secret dekhna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="twoFactor" checked> 2FA on/off karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="disputes" checked> Dispute banana</label></div>
       </div>
       <div class="row" style="margin-top:14px">
         <button id="saveEditPartner">💾 Save Karo</button>
@@ -220,6 +244,8 @@
         <button id="createSettlement">Settlement Banao</button>
         <button class="sec" id="dlOrdersCsv">⬇ Orders CSV</button>
         <button class="sec" id="dlTxCsv">⬇ Transactions CSV</button>
+        <button class="sec" id="dlSettleCsv">⬇ Settlements CSV</button>
+        <button class="sec" id="autoSettleBtn">⚡ Auto-Settlement Chalao</button>
       </div>
       <div id="settlementsList" style="margin-top:10px"></div>
       <div id="refundsList" style="margin-top:10px"></div>
@@ -232,6 +258,43 @@
     <div class="card" id="devicesCard"><h3>📱 Registered Devices (Capture APK)</h3><div id="devicesList"><p class="sub">Loading…</p></div></div>
 
     <div class="card" id="ticketsCard"><h3>🎫 Support Tickets</h3><div id="ticketsList"><p class="sub">Loading…</p></div></div>
+
+    <div class="card" id="disputesCard">
+      <h3>⚖️ Disputes</h3>
+      <div class="row">
+        <label>Order ID<input id="dOrderId"></label>
+        <label>Reason<input id="dReason"></label>
+        <button id="createDispute">Dispute Banao</button>
+      </div>
+      <div id="disputesList" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card" id="reconCard">
+      <h3>🏦 Bank Reconciliation</h3>
+      <div id="reconSummary"><p class="sub">Loading…</p></div>
+    </div>
+
+    <div class="card" id="logsCard">
+      <h3>📜 Platform Logs</h3>
+      <div class="row" style="align-items:flex-start">
+        <div style="flex:1;min-width:240px"><b>API Logs</b><div id="apiLogsList" class="sub" style="margin-top:6px">Loading…</div></div>
+        <div style="flex:1;min-width:240px"><b>Webhook Logs</b><div id="whLogsList" class="sub" style="margin-top:6px">Loading…</div></div>
+        <div style="flex:1;min-width:240px"><b>Activity (Audit) Logs</b><div id="auditLogsList" class="sub" style="margin-top:6px">Loading…</div></div>
+      </div>
+    </div>
+
+    <div class="card hidden" id="adminUsersCard">
+      <h3>👥 Admin Users &amp; Roles</h3>
+      <p class="sub">Sub-admin banao — Viewer (sirf logs), Support (tickets/disputes), Finance (settlements/refunds/reconciliation). Master sab kuch karta hai.</p>
+      <div class="row">
+        <label>Name<input id="auName"></label>
+        <label>Email<input id="auEmail" type="email"></label>
+        <label>Password<input id="auPass" type="password"></label>
+        <label>Role<select id="auRole"><option value="viewer">Viewer</option><option value="support">Support</option><option value="finance">Finance</option></select></label>
+        <button id="createAdminUser">Admin User Banao</button>
+      </div>
+      <div id="adminUsersList" style="margin-top:10px"></div>
+    </div>
 
     <div class="card"><h3>🧾 Recent Orders</h3><div style="overflow-x:auto"><table><thead><tr><th>Order</th><th>Amount</th><th>Status</th><th>Partner</th><th>Merchant Order</th><th>Time</th></tr></thead><tbody id="orders"></tbody></table></div></div>
     <div class="card"><h3>📲 Recent Credits (SMS / Notification / Email)</h3><div style="overflow-x:auto"><table><thead><tr><th>Amount</th><th>From</th><th>Source</th><th>UTR</th><th>Matched</th></tr></thead><tbody id="txs"></tbody></table></div></div>
@@ -262,7 +325,7 @@ async function enter() {
   showUserBar();
   $('app').classList.remove('hidden');
   await loadSettings();
-  if (role === 'master') { $('partnersCard').classList.remove('hidden'); $('filterCard').classList.remove('hidden'); await loadPartners(); }
+  if (role === 'master') { $('partnersCard').classList.remove('hidden'); $('filterCard').classList.remove('hidden'); $('adminUsersCard').classList.remove('hidden'); await loadPartners(); await loadAdminUsers(); }
   else { $('partnersCard').classList.add('hidden'); $('filterCard').classList.add('hidden'); }
   drawChart();
   startLive();
@@ -338,12 +401,21 @@ async function loadSettings() {
   if (currentQr) { $('qrPreview').src = currentQr; $('qrPreview').classList.remove('hidden'); }
   else $('qrPreview').classList.add('hidden');
   $('useQr').checked = Boolean(j.settings.useUploadedQr);
+  if ($('gDaily')) $('gDaily').value = j.settings.dailyLimit || '';
+  if ($('gMonthly')) $('gMonthly').value = j.settings.monthlyLimit || '';
+  if ($('gExpiry')) $('gExpiry').value = j.settings.orderExpiryMinutes || 5;
+  if ($('pspProvider')) $('pspProvider').value = j.settings.pspProvider || '';
+  if ($('pspRef')) $('pspRef').value = j.settings.pspAccountRef || '';
+  if ($('pspMode')) $('pspMode').value = j.settings.pspMode || 'disabled';
 }
 $('saveSettings').onclick = async () => {
   const r = await fetch('/api/settings', { method: 'PUT', headers: H(), body: JSON.stringify({
     upiId: $('setUpi').value.trim(), businessName: $('setBiz').value.trim(),
     merchantName: $('setMerchant').value.trim(), callbackUrl: $('setCallback').value.trim(),
-    qrImage: currentQr, useUploadedQr: $('useQr').checked }) });
+    qrImage: currentQr, useUploadedQr: $('useQr').checked,
+    dailyLimit: $('gDaily').value ? Number($('gDaily').value) : null, monthlyLimit: $('gMonthly').value ? Number($('gMonthly').value) : null,
+    orderExpiryMinutes: Number($('gExpiry').value) || 5, pspProvider: $('pspProvider').value.trim(),
+    pspAccountRef: $('pspRef').value.trim(), pspMode: $('pspMode').value }) });
   const j = await r.json();
   $('setMsg').style.color = r.ok ? '#4ade80' : '#f87171';
   $('setMsg').textContent = r.ok ? '✅ Save ho gaya! Naye orders par nayi settings lagegi.' : ('❌ ' + (j.error || 'Fail'));
@@ -370,6 +442,9 @@ window.regen = async id => { const j = await (await fetch(`/api/partners/${id}/r
   alert('Nayi API Key (partner ko bhejo):\n' + j.apiKey); loadPartners(); };
 window.togglePartner = async (id, activate) => { await fetch(`/api/partners/${id}`, { method: 'PUT', headers: H(), body: JSON.stringify({ active: activate }) }); loadPartners(); loadData(); };
 let editingPartnerId = null;
+let editKycDoc = undefined;
+$('eKycFile').onchange = () => { const f = $('eKycFile').files[0]; if (!f) return;
+  const r = new FileReader(); r.onload = () => { editKycDoc = r.result; $('eKycNote').textContent = '✅ Nayi KYC doc select ho gayi — Save dabao.'; }; r.readAsDataURL(f); };
 window.editPartner = id => {
   const p = lastPartners.find(x => x.id === id); if (!p) return;
   editingPartnerId = id;
@@ -379,6 +454,12 @@ window.editPartner = id => {
   $('eDaily').value = p.dailyLimit || ''; $('eMonthly').value = p.monthlyLimit || '';
   $('eStatus').value = p.status || (p.active === false ? 'suspended' : 'active');
   $('eCallback').value = p.callbackUrl || '';
+  $('ePan').value = p.pan || ''; $('eGstin').value = p.gstin || ''; $('eBankLast4').value = p.bankLast4 || '';
+  $('eIfsc').value = p.ifsc || ''; $('eKycStatus').value = p.kycStatus || 'pending';
+  $('ePlan').value = p.plan || 'free'; $('ePlanPrice').value = p.planPrice || 0;
+  $('eCycle').value = p.settlementCycle || 'manual'; $('eAutoSettle').checked = Boolean(p.autoSettle);
+  $('eKycNote').textContent = p.hasKycDoc ? '✅ KYC document upload hai' : 'Koi KYC doc nahi';
+  editKycDoc = undefined;
   document.querySelectorAll('.ePerm').forEach(c => { c.checked = !(p.permissions && p.permissions[c.value] === false); });
   $('editMsg').textContent = '';
   $('editMerchantCard').classList.remove('hidden');
@@ -393,7 +474,11 @@ $('saveEditPartner').onclick = async () => {
     name: $('eName').value.trim(), upiId: $('eUpi').value.trim(), commissionPercent: Number($('eComm').value) || 0,
     fixedFee: Number($('eFee').value) || 0, dailyLimit: $('eDaily').value ? Number($('eDaily').value) : null,
     monthlyLimit: $('eMonthly').value ? Number($('eMonthly').value) : null, status: $('eStatus').value,
-    callbackUrl: $('eCallback').value.trim(), permissions }) });
+    callbackUrl: $('eCallback').value.trim(), permissions,
+    pan: $('ePan').value.trim(), gstin: $('eGstin').value.trim(), bankLast4: $('eBankLast4').value.trim(), ifsc: $('eIfsc').value.trim(),
+    kycStatus: $('eKycStatus').value, plan: $('ePlan').value, planPrice: Number($('ePlanPrice').value) || 0,
+    settlementCycle: $('eCycle').value, autoSettle: $('eAutoSettle').checked,
+    ...(editKycDoc !== undefined ? { kycDocImage: editKycDoc } : {}) }) });
   const j = await r.json();
   $('editMsg').style.color = r.ok ? '#4ade80' : '#f87171';
   $('editMsg').textContent = r.ok ? '✅ Save ho gaya — merchant par turant laagu.' : '❌ ' + (j.error || 'Fail');
@@ -435,7 +520,45 @@ async function loadFinance() {
   $('devicesList').innerHTML = ((dv.devices || []).map(x => `📱 ${esc(x.name)} (${esc(x.id)}) · ${esc(x.partnerId)} · SMS ${x.smsProcessed} · Notif ${x.notificationsProcessed} · Email ${x.emailsProcessed} · Last ${esc(x.lastSyncAt || '—')} ${x.revoked ? '🔴 Revoked' : `<button class="sec" style="padding:4px 9px;font-size:12px" onclick="revokeDev('${x.id}')">Revoke</button>`}`).join('<br>') || 'Koi device register nahi — Capture APK me Register dabao.');
   const tk = await (await fetch('/api/tickets' + q, { headers: H() })).json();
   $('ticketsList').innerHTML = ((tk.tickets || []).map(x => `🎫 <b>${esc(x.subject)}</b> [${esc(x.status)}] ${esc(x.partnerId)} — ${esc(x.message)} ${role === 'master' ? `<button class="sec" style="padding:4px 9px;font-size:12px" onclick="ticketReply('${x.id}')">Reply</button>` : ''} ${x.reply ? '<br>↩ ' + esc(x.reply) : ''}`).join('<br>') || 'Koi ticket nahi');
+  await loadDisputesReconLogs();
 }
+async function loadDisputesReconLogs() {
+  const q = filterQs();
+  try {
+    const dp = await (await fetch('/api/disputes' + q, { headers: H() })).json();
+    $('disputesList').innerHTML = ((dp.disputes || []).map(x => `${esc(x.id)} · Order ${esc(x.orderId)} · ₹${x.amount} · <b>${esc(x.status)}</b> · ${esc(x.reason || '')} ${x.resolution ? '· ' + esc(x.resolution) : ''}
+      ${role === 'master' ? `<button class="sec" style="padding:4px 9px;font-size:12px" onclick="disputeAct('${x.id}','INVESTIGATING')">Investigating</button> <button class="sec" style="padding:4px 9px;font-size:12px" onclick="disputeAct('${x.id}','RESOLVED')">Resolved</button> <button class="sec" style="padding:4px 9px;font-size:12px" onclick="disputeAct('${x.id}','REJECTED')">Reject</button>` : ''}`).join('<br>') || 'Koi dispute nahi');
+    const rc = await fetch('/api/reconciliation' + q, { headers: H() });
+    if (rc.ok) { const r = await rc.clone().json();
+      $('reconSummary').innerHTML = `Paid orders: <b>${r.paidOrders}</b> (₹${r.paidAmount}) · Bank-confirmed: <b>${r.bankConfirmedOrders}</b> · Confirm-baki: <b>${r.unconfirmedCount}</b> · Duplicate evidence: ${r.duplicateEvidence} · Unmatched: ${r.unmatchedEvidence}<br><br>` +
+        (r.unconfirmed.map(o => `${esc(o.orderId)} · ₹${o.amount} · UTR ${esc(o.utr || '—')} <button class="sec" style="padding:4px 9px;font-size:12px" onclick="confirmBank('${o.orderId}')">Bank Confirm Karo</button>`).join('<br>') || 'Sab PAID orders bank-confirmed hain ✅');
+    } else $('reconSummary').innerHTML = '<span class="sub">Reconciliation ke liye finance permission chahiye.</span>';
+    const [al, wl, au] = await Promise.all([fetch('/api/api-logs' + q, { headers: H() }), fetch('/api/webhook-logs' + q, { headers: H() }), fetch('/api/audit-logs', { headers: H() })]);
+    if (al.ok) { const j = await al.json(); $('apiLogsList').innerHTML = (j.logs || []).slice(0, 8).map(x => `${esc(x.method)} ${esc(x.path)} → ${x.status}`).join('<br>') || 'Koi log nahi'; }
+    if (wl.ok) { const j = await wl.json(); $('whLogsList').innerHTML = (j.logs || []).slice(0, 8).map(x => `${esc(x.orderId)} · ${x.delivered ? '✅' : '❌'} (${x.attempts} try)`).join('<br>') || 'Koi webhook log nahi'; }
+    if (au.ok) { const j = await au.json(); $('auditLogsList').innerHTML = (j.logs || []).slice(0, 8).map(x => `${esc(x.action)} · ${esc(x.actor)}`).join('<br>') || 'Koi audit log nahi'; }
+  } catch(e) {}
+}
+window.disputeAct = async (id, status) => { const resolution = status === 'RESOLVED' ? (prompt('Resolution likho:') || '') : ''; await fetch('/api/disputes/' + id, { method: 'PUT', headers: H(), body: JSON.stringify({ status, resolution }) }); loadData(); };
+window.confirmBank = async orderId => { const utr = prompt('Bank UTR/Reference number dalo:'); if (!utr) return; const r = await fetch('/api/orders/' + orderId + '/confirm-bank', { method: 'POST', headers: H(), body: JSON.stringify({ utr }) }); const j = await r.json(); alert(r.ok ? '✅ Bank confirmed!' : '❌ ' + j.error); loadData(); };
+$('createDispute').onclick = async () => {
+  const r = await fetch('/api/disputes', { method: 'POST', headers: H(), body: JSON.stringify({ orderId: $('dOrderId').value.trim(), reason: $('dReason').value.trim() }) });
+  const j = await r.json(); alert(r.ok ? '✅ Dispute ban gaya' : '❌ ' + (j.error || 'Fail')); if (r.ok) loadData();
+};
+$('dlSettleCsv').onclick = () => downloadCsv('/api/settlements.csv', 'settlements.csv');
+$('autoSettleBtn').onclick = async () => { const r = await fetch('/api/settlements/auto-run', { method: 'POST', headers: H(), body: '{}' }); const j = await r.json(); alert(r.ok ? '✅ Auto-settlement check ho gaya (eligible accounts ke PENDING records ban gaye honge).' : '❌ ' + j.error); loadData(); };
+async function loadAdminUsers() {
+  if (role !== 'master') return;
+  const j = await (await fetch('/api/admin-users', { headers: H() })).json();
+  if (!j.ok) return;
+  $('adminUsersList').innerHTML = (j.users || []).map(u => `👤 <b>${esc(u.name || u.email)}</b> · ${esc(u.role)} · ${u.active === false ? '🔴 Band' : '🟢 Chalu'}
+    <button class="sec" style="padding:4px 9px;font-size:12px" onclick="adminUserToggle('${u.id}',${u.active === false})">${u.active === false ? 'Chalu Karo' : 'Band Karo'}</button>`).join('<br>') || 'Koi sub-admin nahi.';
+}
+window.adminUserToggle = async (id, activate) => { await fetch('/api/admin-users/' + id, { method: 'PUT', headers: H(), body: JSON.stringify({ active: activate }) }); loadAdminUsers(); };
+$('createAdminUser').onclick = async () => {
+  const r = await fetch('/api/admin-users', { method: 'POST', headers: H(), body: JSON.stringify({ name: $('auName').value.trim(), email: $('auEmail').value.trim(), password: $('auPass').value, role: $('auRole').value }) });
+  const j = await r.json(); alert(r.ok ? '✅ Admin user ban gaya — wo isi email/password se login karega.' : '❌ ' + (j.error || 'Fail')); if (r.ok) loadAdminUsers();
+};
 window.settle = async (id, status) => { await fetch('/api/settlements/' + id, { method: 'PUT', headers: H(), body: JSON.stringify({ status }) }); loadData(); };
 window.refundAct = async (id, status) => { await fetch('/api/refunds/' + id, { method: 'PUT', headers: H(), body: JSON.stringify({ status }) }); loadData(); };
 window.revokeDev = async id => { if (confirm('Device revoke kar dein?')) { await fetch('/api/devices/' + id + '/revoke', { method: 'POST', headers: H(), body: '{}' }); loadData(); } };

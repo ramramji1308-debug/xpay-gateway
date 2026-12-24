@@ -199,6 +199,17 @@
       <div id="pwMsg" class="okmsg"></div>
     </div>
 
+    <div class="card" id="disputesCard">
+      <h3>⚖️ Disputes</h3>
+      <p class="sub">Customer ne chargeback/claim kiya ho to yahan dispute banao — super admin investigate karke resolve/reject karega.</p>
+      <div class="row">
+        <label>Order ID<input id="dpOrderId"></label>
+        <label>Reason<input id="dpReason"></label>
+        <button id="dpCreate">Dispute Banao</button>
+      </div>
+      <div id="dpList" style="margin-top:10px"></div>
+    </div>
+
     <button class="sec" id="logoutBtn">Logout</button>
   </div>
 </div>
@@ -236,6 +247,7 @@ async function enter() {
     hide('apiCard', 'settings');
     hide('devicesCard', 'devices');
     hide('ticketsCard', 'tickets');
+    hide('disputesCard', 'disputes');
   }
   await loadAll();
 }
@@ -328,7 +340,7 @@ async function loadAll() {
     $('devices').innerHTML = d.devices.length ? d.devices.map(x => `<div>📱 ${esc(x.name)} — ${x.revoked ? '🔴 Revoked' : '🟢 Active'} · SMS ${x.smsProcessed} · Notif ${x.notificationsProcessed} · Email ${x.emailsProcessed} · Last sync ${esc(x.lastSyncAt || 'kabhi nahi')}</div>`).join('') : '<p class="sub">Koi device register nahi. Capture APK me Register Device dabao.</p>'; }
   if (tickets.ok) { const t = await tickets.json();
     $('tickets').innerHTML = t.tickets.map(x => `<div>🎫 <b>${esc(x.subject)}</b> [${esc(x.status)}]<br><span style="color:#a5b4cf">${esc(x.message)}${x.reply ? '<br>↩ Reply: ' + esc(x.reply) : ''}</span></div>`).join(''); }
-  loadEmailAccounts(); loadLogs();
+  loadEmailAccounts(); loadLogs(); loadDisputes();
   const keysR = await fetch('/api/api-keys', { headers: H() });
   if (keysR.ok) { const k = await keysR.json();
     $('apiKeys').innerHTML = `<div>API Key: <code>${esc(k.apiKey || '—')}</code></div><div style="margin-top:6px">API Secret: <code>${esc(k.apiSecret || '—')}</code></div><p class="sub" style="margin-top:6px">${esc(k.webhookSecretHint || k.note || '')}</p>`; }
@@ -362,6 +374,16 @@ $('totpSetupBtn').onclick = async () => {
 $('totpEnableBtn').onclick = async () => {
   const j = await (await fetch('/api/auth/2fa/enable', { method: 'POST', headers: H(), body: JSON.stringify({ code: $('totpEnableCode').value.trim() }) })).json();
   $('totpMsg').textContent = j.ok ? '✅ 2FA ON ho gaya! Agli baar login par code mangega.' : '❌ ' + j.error;
+};
+async function loadDisputes() {
+  const r = await fetch('/api/disputes', { headers: H() }); if (!r.ok) return;
+  const j = await r.json();
+  $('dpList').innerHTML = (j.disputes || []).map(x => `${esc(x.id)} · Order ${esc(x.orderId)} · ₹${x.amount} · <b>${esc(x.status)}</b>${x.resolution ? ' · ' + esc(x.resolution) : ''}`).join('<br>') || '<span class="sub">Koi dispute nahi.</span>';
+}
+$('dpCreate').onclick = async () => {
+  const r = await fetch('/api/disputes', { method: 'POST', headers: H(), body: JSON.stringify({ orderId: $('dpOrderId').value.trim(), reason: $('dpReason').value.trim() }) });
+  const j = await r.json(); alert(r.ok ? '✅ Dispute ban gaya — admin dekhega.' : '❌ ' + (j.error || 'Fail'));
+  if (r.ok) { $('dpOrderId').value = ''; $('dpReason').value = ''; loadDisputes(); }
 };
 $('sendTicket').onclick = async () => {
   const j = await (await fetch('/api/tickets', { method: 'POST', headers: H(), body: JSON.stringify({ subject: $('tSubject').value, message: $('tMessage').value }) })).json();
