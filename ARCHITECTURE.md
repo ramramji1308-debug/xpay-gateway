@@ -72,3 +72,29 @@ branding strictly from the order's own partner.
 This software records orders and *evidence*. Collecting/settling customer money at
 scale requires an authorized bank/PSP partner and applicable RBI/NPCI compliance.
 Do not use evidence-only matching as the sole basis for fund settlement in production.
+
+## Project folder structure
+
+```
+famapp-gateway/
+├── src/                 backend (Express, ES modules)
+│   ├── server.js        routes: orders, auth, partners, settlements, refunds,
+│   │                    devices, disputes, complaints, backup, analytics, SSE
+│   ├── store.js         JSON DB + ledger recording + txStatus lifecycle + encryption at rest
+│   ├── parser.js        UPI credit parser (SMS/notification/email text)
+│   ├── aiParser.js      optional AI fallback parser
+│   ├── emailPoller.js   Gmail IMAP poller (INBOX + Spam, per-merchant accounts)
+│   ├── callback.js      HMAC signed merchant webhooks (retry x3)
+│   ├── notify.js        Telegram / Email (Resend) / SMS (MSG91) alerts
+│   └── auth.js          password hashing, tokens, TOTP 2FA
+├── public/              admin.html · merchant.html · pay.html · invoice.html · docs.html · demo.html
+├── android-capture/     Capture APK (Android Studio project) — SMS + notifications
+├── android-admin/       Admin APK (WebView panel + gallery file chooser)
+├── database/            schema.sql · migrations/001 · README (Postgres target)
+├── scripts/             migrate-to-postgres.mjs
+├── tests/               integration tests (see tests/README.md)
+├── docs/API.md          API reference (same content as /docs page)
+├── Dockerfile · docker-compose.yml · nginx.conf
+├── DEPLOY.md · DEPLOY-VPS.md · INSTALL.md · SECURITY.md
+└── data/                runtime DB + auto backups (gitignored)
+```
