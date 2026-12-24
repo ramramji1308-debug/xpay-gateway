@@ -71,6 +71,23 @@ public class Store {
         p.edit().putInt("cnt_" + key, p.getInt("cnt_" + key, 0) + 1).apply();
     }
 
+    public static java.util.Set<String> selectedPackages(Context ctx) {
+        return prefs(ctx).getStringSet("selectedPackages", null);
+    }
+
+    public static void saveSelectedPackages(Context ctx, java.util.Set<String> pkgs) {
+        prefs(ctx).edit().putStringSet("selectedPackages", pkgs).apply();
+        log(ctx, "Notification apps update ho gaye: " + pkgs.size() + " apps selected");
+    }
+
+    public static long lastSyncAt(Context ctx) {
+        return prefs(ctx).getLong("lastSyncAt", 0);
+    }
+
+    public static void setLastSyncAt(Context ctx, long t) {
+        prefs(ctx).edit().putLong("lastSyncAt", t).apply();
+    }
+
     public static String logs(Context ctx) {
         return prefs(ctx).getString("logs", "Abhi tak koi event nahi. Pehle Server URL + API Key save karo, SMS/Notification permission do, phir koi payment test karo.");
     }

@@ -45,6 +45,7 @@ public class Sender {
                 os.close();
                 int code = conn.getResponseCode();
                 if (code == 200) {
+                    Store.setLastSyncAt(appCtx, System.currentTimeMillis());
                     if (path.contains("sms")) Store.bump(appCtx, "smsProcessed");
                     else if (path.contains("notification")) Store.bump(appCtx, "notificationsProcessed");
                     // Server response se matched/duplicate gino
@@ -115,6 +116,91 @@ public class Sender {
                 Store.log(appCtx, "STATS SYNC ERROR: " + e.getMessage());
             }
         }).start();
+    }
+
+    /** GET request — email status / health check ke liye. Exception par null. */
+    public static String getJson(final Context ctx, final String path) {
+        final Context appCtx = ctx.getApplicationContext();
+        final String[] result = new String[1];
+        final Object lock = new Object();
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                String base = Store.serverUrl(appCtx);
+                if (base.isEmpty()) throw new Exception("Server URL set nahi hai");
+                String urlStr = base.endsWith("/") ? base + path.substring(1) : base + path;
+                conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                conn.setRequestMethod("GET");
+                String dt = Store.deviceToken(appCtx);
+                if (!dt.isEmpty()) conn.setRequestProperty("x-device-token", dt);
+                else if (!Store.apiKey(appCtx).isEmpty()) conn.setRequestProperty("x-api-key", Store.apiKey(appCtx));
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(10000);
+                int code = conn.getResponseCode();
+                java.io.InputStream in = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
+                StringBuilder sb = new StringBuilder();
+                if (in != null) {
+                    byte[] buf = new byte[4096]; int n;
+                    while ((n = in.read(buf)) > 0) sb.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+                }
+                result[0] = code >= 200 && code < 300 ? sb.toString() : null;
+            } catch (Exception e) {
+                result[0] = null;
+            } finally {
+                if (conn != null) conn.disconnect();
+                synchronized (lock) { lock.notifyAll(); }
+            }
+        }).start();
+        synchronized (lock) {
+            try { lock.wait(12000); } catch (InterruptedException ignored) {}
+        }
+        return result[0];
+    }
+
+    /** Email account server par connect/disconnect ke liye generic POST/DELETE. */
+    public static String callApi(final Context ctx, final String method, final String path, final JSONObject body) {
+        final Context appCtx = ctx.getApplicationContext();
+        final String[] result = new String[1];
+        final Object lock = new Object();
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                String base = Store.serverUrl(appCtx);
+                if (base.isEmpty()) throw new Exception("Server URL set nahi hai");
+                String urlStr = base.endsWith("/") ? base + path.substring(1) : base + path;
+                conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                conn.setRequestMethod(method);
+                conn.setRequestProperty("Content-Type", "application/json");
+                String dt = Store.deviceToken(appCtx);
+                if (!dt.isEmpty()) conn.setRequestProperty("x-device-token", dt);
+                else if (!Store.apiKey(appCtx).isEmpty()) conn.setRequestProperty("x-api-key", Store.apiKey(appCtx));
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(12000);
+                if (body != null) {
+                    conn.setDoOutput(true);
+                    OutputStream os = conn.getOutputStream();
+                    os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                    os.close();
+                }
+                int code = conn.getResponseCode();
+                java.io.InputStream in = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
+                StringBuilder sb = new StringBuilder();
+                if (in != null) {
+                    byte[] buf = new byte[4096]; int n;
+                    while ((n = in.read(buf)) > 0) sb.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+                }
+                result[0] = sb.toString();
+            } catch (Exception e) {
+                result[0] = "{\"ok\":false,\"error\":\"" + e.getMessage() + "\"}";
+            } finally {
+                if (conn != null) conn.disconnect();
+                synchronized (lock) { lock.notifyAll(); }
+            }
+        }).start();
+        synchronized (lock) {
+            try { lock.wait(15000); } catch (InterruptedException ignored) {}
+        }
+        return result[0];
     }
 
     private static String postJson(Context ctx, String path, JSONObject body, String apiKey, String deviceToken) throws Exception {

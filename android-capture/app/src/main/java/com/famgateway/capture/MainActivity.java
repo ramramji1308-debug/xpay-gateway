@@ -128,6 +128,95 @@ public class MainActivity extends Activity {
         });
         root.addView(syncStatsBtn);
 
+        // ---- Notification apps selection ----
+        TextView appsTitle = new TextView(this);
+        appsTitle.setText("\nNotification ken apps se payment evidence lena hai:");
+        appsTitle.setTypeface(appsTitle.getTypeface(), android.graphics.Typeface.BOLD);
+        root.addView(appsTitle);
+
+        java.util.Set<String> savedPkgs = Store.selectedPackages(this);
+        for (String[] app : NotificationCaptureService.KNOWN_APPS) {
+            android.widget.CheckBox cb = new android.widget.CheckBox(this);
+            cb.setText(app[1]);
+            cb.setTag(app[0]);
+            cb.setChecked(savedPkgs == null || savedPkgs.contains(app[0]));
+            cb.setOnCheckedChangeListener((btn, checked) -> {
+                java.util.Set<String> cur = new java.util.HashSet<>();
+                for (int i = 0; i < root.getChildCount(); i++) {
+                    android.view.View v = root.getChildAt(i);
+                    if (v instanceof android.widget.CheckBox && ((android.widget.CheckBox) v).isChecked() && v.getTag() != null) {
+                        cur.add(String.valueOf(v.getTag()));
+                    }
+                }
+                Store.saveSelectedPackages(this, cur);
+            });
+            root.addView(cb);
+        }
+
+        // ---- Email module ----
+        TextView emailTitle = new TextView(this);
+        emailTitle.setText("\n📧 Email Connection (Gmail IMAP)");
+        emailTitle.setTypeface(emailTitle.getTypeface(), android.graphics.Typeface.BOLD);
+        root.addView(emailTitle);
+
+        TextView emailDesc = new TextView(this);
+        emailDesc.setText("Sirf Google App Password chalega (Google Account → App passwords). Main account password kabhi mat dalna. Server INBOX + Spam check karke payment emails match karega. OAuth login agle version me aayega.");
+        emailDesc.setTextSize(12);
+        root.addView(emailDesc);
+
+        EditText emUser = new EditText(this);
+        emUser.setHint("Gmail ID");
+        emUser.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        root.addView(emUser);
+
+        EditText emPass = new EditText(this);
+        emPass.setHint("16-digit App Password");
+        emPass.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        root.addView(emPass);
+
+        android.widget.CheckBox emSpam = new android.widget.CheckBox(this);
+        emSpam.setText("Spam folder bhi sync karo");
+        emSpam.setChecked(true);
+        root.addView(emSpam);
+
+        TextView emStatus = new TextView(this);
+        emStatus.setTextSize(13);
+        root.addView(emStatus);
+
+        Button emConnect = new Button(this);
+        emConnect.setText("Email Connect Karo");
+        emConnect.setOnClickListener(v -> {
+            Store.save(this, urlField.getText().toString(), keyField.getText().toString());
+            new Thread(() -> {
+                try {
+                    org.json.JSONObject body = new org.json.JSONObject();
+                    body.put("user", emUser.getText().toString().trim());
+                    body.put("appPassword", emPass.getText().toString().trim());
+                    body.put("syncSpam", emSpam.isChecked());
+                    String resp = Sender.callApi(this, "POST", "/api/email-accounts", body);
+                    Store.log(this, "EMAIL CONNECT: " + (resp != null ? resp.substring(0, Math.min(120, resp.length())) : "fail"));
+                } catch (Exception e) {
+                    Store.log(this, "EMAIL CONNECT ERROR: " + e.getMessage());
+                }
+                runOnUiThread(() -> { refreshStatus(); Toast.makeText(this, "Email connect request bheji — neeche log dekho", Toast.LENGTH_SHORT).show(); });
+            }).start();
+        });
+        root.addView(emConnect);
+
+        Button emRefresh = new Button(this);
+        emRefresh.setText("Email Status Refresh / Disconnect Neeche Log Me");
+        emRefresh.setOnClickListener(v -> refreshEmailStatus(emStatus));
+        root.addView(emRefresh);
+
+        Button healthBtn = new Button(this);
+        healthBtn.setText("Backend Connection Check Karo");
+        healthBtn.setOnClickListener(v -> new Thread(() -> {
+            String h = Sender.getJson(this, "/health");
+            Store.log(this, h != null ? "BACKEND OK: " + h : "BACKEND FAIL — Server URL ya internet check karo");
+            runOnUiThread(() -> Toast.makeText(this, h != null ? "✅ Backend connected" : "❌ Backend nahi mila", Toast.LENGTH_LONG).show());
+        }).start());
+        root.addView(healthBtn);
+
         TextView logTitle = new TextView(this);
         logTitle.setText("\nRecent Events:");
         logTitle.setTypeface(logTitle.getTypeface(), android.graphics.Typeface.BOLD);
@@ -152,6 +241,29 @@ public class MainActivity extends Activity {
         refreshStatus();
     }
 
+    private void refreshEmailStatus(TextView target) {
+        new Thread(() -> {
+            String resp = Sender.getJson(this, "/api/email-accounts");
+            String msg;
+            try {
+                if (resp == null) {
+                    msg = "Email status: server se jawab nahi mila (URL/API key check karo)";
+                } else {
+                    org.json.JSONArray arr = new org.json.JSONObject(resp).optJSONArray("accounts");
+                    if (arr == null || arr.length() == 0) msg = "Email: koi account connect nahi hai";
+                    else {
+                        org.json.JSONObject a = arr.optJSONObject(0);
+                        msg = "Email: " + a.optString("user") + " · " + a.optString("status")
+                                + " · Spam " + (a.optBoolean("syncSpam") ? "ON" : "OFF")
+                                + " · Last sync " + a.optString("lastSyncAt", "—");
+                    }
+                }
+            } catch (Exception e) { msg = "Email status error: " + e.getMessage(); }
+            String finalMsg = msg;
+            runOnUiThread(() -> { if (target != null) target.setText(finalMsg); });
+        }).start();
+    }
+
     private void refreshStatus() {
         if (logView != null) logView.setText(Store.logs(this));
         boolean smsOk = checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED;
@@ -170,6 +282,7 @@ public class MainActivity extends Activity {
                 "Matched payments: " + Store.counter(this, "matched") +
                 " · Duplicates: " + Store.counter(this, "duplicates") +
                 " · Errors: " + Store.counter(this, "errors") + "\n" +
-                "Email: server Gmail poller (INBOX + Spam) — merchant panel se connect karo");
+                "Last sync: " + (Store.lastSyncAt(this) == 0 ? "kabhi nahi" : new java.util.Date(Store.lastSyncAt(this)).toString()) + "\n" +
+                "Email: neeche connected account (server INBOX + Spam sync)");
     }
 }

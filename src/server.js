@@ -863,7 +863,7 @@ app.get('/api/orders', requireAuth, (req, res) => {
 
 // Shared credit processing for every source (notification / SMS).
 // Dedupes by UTR so the same payment arriving via SMS + notification + email counts once.
-async function processCredit(parsed, { packageName = '', source = 'notification' } = {}) {
+async function processCredit(parsed, { packageName = '', source = 'notification', timestamp = null } = {}) {
   const db = readDb();
   expireOldOrders(db, ORDER_EXPIRY_MINUTES);
 
@@ -886,7 +886,7 @@ async function processCredit(parsed, { packageName = '', source = 'notification'
     sourceApp: parsed.sourceApp || null,
     source,
     raw: parsed.raw,
-    receivedAt: new Date().toISOString(),
+    receivedAt: timestamp && !isNaN(timestamp) ? new Date(timestamp).toISOString() : new Date().toISOString(),
     matchedOrderId: null,
   };
 
@@ -959,7 +959,7 @@ app.post('/api/webhook/notification', requireApiKey, async (req, res) => {
   if (!parsed) {
     return res.status(200).json({ ok: true, matched: false, reason: 'Notification ignored (not an incoming credit)' });
   }
-  return res.json({ ok: true, ...(await processCredit(parsed, { packageName, source: 'notification' })) });
+  return res.json({ ok: true, ...(await processCredit(parsed, { packageName, source: 'notification', timestamp: Number(req.body?.timestamp) || null })) });
 });
 
 // 5. SMS webhook — MacroDroid SMS trigger, "SMS Forwarder", Tasker, etc.
@@ -975,7 +975,7 @@ app.post('/api/webhook/sms', requireApiKey, async (req, res) => {
   if (!parsed) {
     return res.status(200).json({ ok: true, matched: false, reason: 'SMS ignored (not an incoming credit)' });
   }
-  return res.json({ ok: true, ...(await processCredit(parsed, { source: 'sms' })) });
+  return res.json({ ok: true, ...(await processCredit(parsed, { source: 'sms', timestamp: Number(req.body?.timestamp) || null })) });
 });
 
 // 5. List recent received transactions (partner-wise filter)
