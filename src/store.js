@@ -10,6 +10,15 @@ const DEFAULT_DB = {
   transactions: [],
   partners: [],
   masterSettings: null,
+  ledger: [],        // har paisa movement ki auditable entry
+  settlements: [],
+  refunds: [],
+  evidence: [],      // SMS/notification/email verification evidence
+  devices: [],       // registered capture APK devices
+  apiLogs: [],
+  webhookLogs: [],
+  auditLogs: [],
+  tickets: [],
 };
 
 function ensureDb() {
@@ -30,6 +39,15 @@ export function readDb() {
     db.orders ||= [];
     db.transactions ||= [];
     db.partners ||= [];
+    db.ledger ||= [];
+    db.settlements ||= [];
+    db.refunds ||= [];
+    db.evidence ||= [];
+    db.devices ||= [];
+    db.apiLogs ||= [];
+    db.webhookLogs ||= [];
+    db.auditLogs ||= [];
+    db.tickets ||= [];
     return db;
   } catch {
     return { ...DEFAULT_DB };
@@ -55,6 +73,30 @@ export function expireOldOrders(db, expiryMinutes = 5) {
   return changed;
 }
 
+function recordPaymentLedger(db, order, transaction) {
+  order.verificationStatus = 'EVIDENCE_MATCHED';
+  if (order.bankConfirmed === undefined) order.bankConfirmed = false;
+  if (order.ledgerRecorded) return;
+  order.ledgerRecorded = true;
+  const partner = (db.partners || []).find((p) => p.id === order.partnerId);
+  const pct = Number(partner?.commissionPercent) || 0;
+  const fixed = Number(partner?.fixedFee) || 0;
+  let fee = Math.round((order.amount * pct / 100 + fixed) * 100) / 100;
+  if (fee > order.amount) fee = order.amount;
+  const now = new Date().toISOString();
+  db.ledger.unshift({
+    id: `LED_${Math.random().toString(16).slice(2, 10).toUpperCase()}`, partnerId: order.partnerId || 'master',
+    orderId: order.orderId, type: 'CREDIT', amount: order.amount, fee: 0, utr: transaction.utr || null, createdAt: now,
+  });
+  if (fee > 0) {
+    db.ledger.unshift({
+      id: `LED_${Math.random().toString(16).slice(2, 10).toUpperCase()}`, partnerId: order.partnerId || 'master',
+      orderId: order.orderId, type: 'FEE', amount: -fee, fee, utr: transaction.utr || null, createdAt: now,
+    });
+  }
+  order.feeCharged = fee;
+}
+
 /**
  * Matches an incoming credit amount against the oldest PENDING order first.
  * If none is PENDING, checks recently EXPIRED orders (last 30 mins) so late payments aren't lost.
@@ -78,6 +120,7 @@ export function matchOrderForTransaction(db, transaction) {
       directOrder.paidAt = transaction.receivedAt;
       directOrder.transactionId = transaction.txId;
       transaction.matchedOrderId = directOrder.orderId;
+      recordPaymentLedger(db, directOrder, transaction);
       return directOrder;
     }
   }
@@ -93,6 +136,7 @@ export function matchOrderForTransaction(db, transaction) {
     pendingOrder.transactionId = transaction.txId;
     pendingOrder.latePayment = false;
     transaction.matchedOrderId = pendingOrder.orderId;
+    recordPaymentLedger(db, pendingOrder, transaction);
     return pendingOrder;
   }
 
@@ -110,6 +154,7 @@ export function matchOrderForTransaction(db, transaction) {
     expiredOrder.transactionId = transaction.txId;
     expiredOrder.latePayment = true;
     transaction.matchedOrderId = expiredOrder.orderId;
+    recordPaymentLedger(db, expiredOrder, transaction);
     return expiredOrder;
   }
 

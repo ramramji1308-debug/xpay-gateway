@@ -42,6 +42,35 @@ public class Store {
         p.edit().putString("logs", sb.toString()).apply();
     }
 
+    public static String deviceId(Context ctx) {
+        return prefs(ctx).getString("deviceId", "").trim();
+    }
+
+    public static String deviceToken(Context ctx) {
+        return prefs(ctx).getString("deviceToken", "").trim();
+    }
+
+    public static void saveDevice(Context ctx, String id, String token) {
+        prefs(ctx).edit().putString("deviceId", id).putString("deviceToken", token).apply();
+    }
+
+    public static boolean syncEnabled(Context ctx) {
+        return prefs(ctx).getBoolean("syncEnabled", true);
+    }
+
+    public static void setSyncEnabled(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean("syncEnabled", v).apply();
+    }
+
+    public static int counter(Context ctx, String key) {
+        return prefs(ctx).getInt("cnt_" + key, 0);
+    }
+
+    public static void bump(Context ctx, String key) {
+        SharedPreferences p = prefs(ctx);
+        p.edit().putInt("cnt_" + key, p.getInt("cnt_" + key, 0) + 1).apply();
+    }
+
     public static String logs(Context ctx) {
         return prefs(ctx).getString("logs", "Abhi tak koi event nahi. Pehle Server URL + API Key save karo, SMS/Notification permission do, phir koi payment test karo.");
     }

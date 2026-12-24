@@ -94,6 +94,40 @@ public class MainActivity extends Activity {
         });
         root.addView(notifPerm);
 
+        Button registerBtn = new Button(this);
+        registerBtn.setText("3) Device Register Karo (secure token milega)");
+        registerBtn.setOnClickListener(v -> {
+            Store.save(this, urlField.getText().toString(), keyField.getText().toString());
+            if (Store.apiKey(this).isEmpty()) {
+                Toast.makeText(this, "Pehle upar API Key dal ke Save karo", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Sender.registerDevice(this, () -> runOnUiThread(() -> {
+                refreshStatus();
+                Toast.makeText(this, "Device register ho gaya!", Toast.LENGTH_LONG).show();
+            }));
+        });
+        root.addView(registerBtn);
+
+        Button toggleSync = new Button(this);
+        toggleSync.setText(Store.syncEnabled(this) ? "⏸ Sync STOP Karo" : "▶ Sync START Karo");
+        toggleSync.setOnClickListener(v -> {
+            boolean now = !Store.syncEnabled(this);
+            Store.setSyncEnabled(this, now);
+            toggleSync.setText(now ? "⏸ Sync STOP Karo" : "▶ Sync START Karo");
+            Store.log(this, now ? "SYNC START ho gaya" : "SYNC STOP kar diya gaya");
+            refreshStatus();
+        });
+        root.addView(toggleSync);
+
+        Button syncStatsBtn = new Button(this);
+        syncStatsBtn.setText("Stats Server Par Bhejo");
+        syncStatsBtn.setOnClickListener(v -> {
+            Sender.syncStats(this);
+            Toast.makeText(this, "Stats bheje ja rahe hain… neeche log dekho", Toast.LENGTH_SHORT).show();
+        });
+        root.addView(syncStatsBtn);
+
         TextView logTitle = new TextView(this);
         logTitle.setText("\nRecent Events:");
         logTitle.setTypeface(logTitle.getTypeface(), android.graphics.Typeface.BOLD);
@@ -124,9 +158,14 @@ public class MainActivity extends Activity {
         String notif = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
         boolean notifOk = notif != null && notif.contains(getPackageName());
         String url = Store.serverUrl(this);
+        String devId = Store.deviceId(this);
         statusView.setText(
                 "Server: " + (url.isEmpty() ? "❌ set nahi hai" : "✅ " + url) + "\n" +
                 "SMS permission: " + (smsOk ? "✅" : "❌ nahi di") + "\n" +
-                "Notification access: " + (notifOk ? "✅" : "❌ nahi di"));
+                "Notification access: " + (notifOk ? "✅" : "❌ nahi di") + "\n" +
+                "Sync: " + (Store.syncEnabled(this) ? "▶ CHALU" : "⏸ BAND") + "\n" +
+                "Device: " + (devId.isEmpty() ? "❌ register nahi hua" : "✅ " + devId) + "\n" +
+                "SMS bheje: " + Store.counter(this, "smsProcessed") +
+                " · Notifications bheje: " + Store.counter(this, "notificationsProcessed"));
     }
 }

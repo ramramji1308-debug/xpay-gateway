@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>XPAY Merchant Panel</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#070b1a;color:#e8ecf8;min-height:100vh}
+  body::before{content:'';position:fixed;inset:0;z-index:-2;background:linear-gradient(130deg,#1e1b4b,#0f172a 45%,#111827 70%,#3b0764);background-size:220% 220%;animation:bgShift 16s ease infinite}
+  @keyframes bgShift{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  .wrap{max-width:960px;margin:0 auto;padding:18px 14px 40px}
+  .hero{background:linear-gradient(120deg,var(--p1,#4f46e5),var(--p2,#9333ea) 60%,#db2777);background-size:200% 200%;animation:bgShift 9s ease infinite;border-radius:20px;padding:22px 20px;box-shadow:0 12px 40px rgba(79,70,229,.45)}
+  .hero h1{margin:0;font-size:28px}
+  .hero img.logo{height:44px;border-radius:10px;background:#fff;padding:4px}
+  .hero p{margin:6px 0 0;opacity:.92;font-size:14px}
+  .card{background:rgba(30,41,59,.85);border:1px solid rgba(148,163,184,.25);border-radius:16px;padding:18px;margin:14px 0;animation:fadeUp .5s ease both;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+  .card h3{margin:0 0 8px}.sub{color:#a5b4cf;font-size:13px;margin:0 0 12px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:14px}
+  .stat{border-radius:16px;padding:16px;color:#fff;animation:fadeUp .5s ease both}
+  .stat:nth-child(1){background:linear-gradient(135deg,#6366f1,#8b5cf6)}
+  .stat:nth-child(2){background:linear-gradient(135deg,#0ea5e9,#22d3ee)}
+  .stat:nth-child(3){background:linear-gradient(135deg,#16a34a,#4ade80)}
+  .stat:nth-child(4){background:linear-gradient(135deg,#f59e0b,#f97316)}
+  .stat:nth-child(5){background:linear-gradient(135deg,#db2777,#f472b6)}
+  .stat span{font-size:13px;opacity:.92}.stat b{display:block;font-size:24px;margin-top:4px}
+  label{font-size:13px;color:#a5b4cf;display:block}
+  input,select{width:100%;margin-top:5px;padding:11px 12px;border-radius:10px;border:1px solid rgba(148,163,184,.4);background:#0f172a;color:#e8ecf8;font-size:15px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row>label{flex:1;min-width:160px}
+  button{padding:11px 18px;border:0;border-radius:11px;background:linear-gradient(135deg,#6366f1,#9333ea);color:#fff;font-weight:700;font-size:15px;cursor:pointer}
+  button.sec{background:#334155}
+  table{width:100%;border-collapse:collapse;font-size:13px}td,th{border-bottom:1px solid rgba(148,163,184,.18);padding:8px 6px;text-align:left}th{color:#a5b4cf}
+  code{background:#0f172a;padding:2px 7px;border-radius:7px;word-break:break-all;color:#7dd3fc}
+  .PAID{color:#4ade80;font-weight:700}.PENDING{color:#fbbf24;font-weight:700}.EXPIRED,.CANCELLED{color:#64748b}
+  .hidden{display:none!important}.okmsg{color:#4ade80;font-size:13px;margin-top:8px;min-height:16px}
+  img.qr{width:180px;height:180px;background:#fff;border-radius:12px;padding:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div style="display:flex;gap:12px;align-items:center">
+      <img id="bizLogo" class="logo hidden" alt="logo">
+      <div><h1 id="bizName">XPAY Merchant</h1><p>Payment dashboard — balance, orders aur API keys.</p></div>
+    </div>
+  </div>
+
+  <div class="card" id="loginCard">
+    <h3>🔐 Merchant Login</h3>
+    <div class="row">
+      <label>Email<input id="email" type="email" placeholder="tumhara@email"></label>
+      <label>Password<input id="password" type="password"></label>
+      <button id="loginBtn">Login</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>Ya API Key<input id="apiKeyInput" type="password" placeholder="partner wali api key"></label>
+      <button class="sec" id="keyBtn">API Key se kholo</button>
+    </div>
+    <div id="totpRow" class="row hidden" style="margin-top:10px">
+      <label>Authenticator code (6 digit)<input id="totpCode" inputmode="numeric" placeholder="123456"></label>
+      <button id="totpBtn">Verify 2FA</button>
+    </div>
+    <div id="loginMsg" class="okmsg"></div>
+    <p class="sub">Naya merchant ho? Super admin se account banwao, phir yahan login karo. <a href="/docs">API Docs</a></p>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="stats">
+      <div class="stat"><span>Balance (ledger)</span><b id="sBalance">—</b></div>
+      <div class="stat"><span>Total Collection</span><b id="sTotal">—</b></div>
+      <div class="stat"><span>Aaj Ka Collection</span><b id="sToday">—</b></div>
+      <div class="stat"><span>Paid Orders</span><b id="sPaid">—</b></div>
+      <div class="stat"><span>Pending</span><b id="sPending">—</b></div>
+    </div>
+
+    <div class="card">
+      <h3>💳 Naya Payment Link Banao</h3>
+      <div class="row">
+        <label>Amount (₹)<input id="amt" type="number" min="1" value="100"></label>
+        <label>Mera Order ID (optional)<input id="moid" placeholder="SHOP_1001"></label>
+        <button id="createPay">Payment Link Banao</button>
+      </div>
+      <div id="payResult" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <h3>🧾 Meri Transactions</h3>
+      <button class="sec" id="exportCsv" style="margin-bottom:10px">⬇ CSV Download</button>
+      <div style="overflow-x:auto"><table><thead><tr><th>Order</th><th>Amount</th><th>Status</th><th>UTR/Txn</th><th>Time</th></tr></thead><tbody id="orders"></tbody></table></div>
+    </div>
+
+    <div class="card">
+      <h3>🔑 API Keys &amp; Webhook</h3>
+      <p class="sub">API Secret callback signature ke liye hai. Keys sirf tumhe dikhengi.</p>
+      <div id="apiKeys"></div>
+      <div class="row" style="margin-top:12px">
+        <label>Callback / Webhook URL<input id="setCallback" placeholder="https://meri-website.com/payment-callback"></label>
+        <button id="saveCallback">Save</button>
+      </div>
+      <label style="margin-top:12px">Allowed IPs (comma se, khali = sab chalega)<input id="setIps" placeholder="1.2.3.4, 5.6.7.8"></label>
+      <button class="sec" id="saveIps" style="margin-top:10px">IP List Save</button>
+      <div id="apiMsg" class="okmsg"></div>
+      <p class="sub" style="margin-top:10px">2FA on karne ke liye: niche button dabao, secret ko Authenticator app me dalo, phir 6-digit code se confirm karo.</p>
+      <button class="sec" id="totpSetupBtn">2FA Setup Karo</button>
+      <div class="row" style="margin-top:8px">
+        <label>Code<input id="totpEnableCode" inputmode="numeric" placeholder="6 digit code"></label>
+        <button id="totpEnableBtn">2FA On Karo</button>
+      </div>
+      <div id="totpMsg" class="okmsg"></div>
+    </div>
+
+    <div class="card">
+      <h3>📱 Mere Devices (Capture APK)</h3>
+      <div id="devices"><p class="sub">Loading…</p></div>
+    </div>
+
+    <div class="card">
+      <h3>🎫 Support Ticket</h3>
+      <div class="row">
+        <label>Subject<input id="tSubject"></label>
+        <label>Message<input id="tMessage"></label>
+        <button id="sendTicket">Ticket Bhejo</button>
+      </div>
+      <div id="tickets" style="margin-top:10px"></div>
+    </div>
+    <button class="sec" id="logoutBtn">Logout</button>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let token = '', apiKey = '', tempToken = '', myEmail = '';
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const H = () => token ? { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }
+                      : { 'x-api-key': apiKey, 'Content-Type': 'application/json' };
+function msg(t, ok = true) { const el = $('loginMsg'); el.style.color = ok ? '#4ade80' : '#f87171'; el.textContent = t; }
+
+async function enter() {
+  $('loginCard').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  const me = await (await fetch('/api/auth/me', { headers: H() })).json();
+  if (me.settings) {
+    const st = me.settings;
+    document.title = (st.brandName || 'XPAY') + ' Merchant';
+    $('bizName').textContent = st.brandName || st.businessName || 'XPAY Merchant';
+    document.documentElement.style.setProperty('--p1', st.primaryColor || '#4f46e5');
+    document.documentElement.style.setProperty('--p2', st.secondaryColor || '#9333ea');
+    if (st.callbackUrl) $('setCallback').value = st.callbackUrl;
+    if (st.allowedIps) $('setIps').value = st.allowedIps;
+  }
+  await loadAll();
+}
+
+$('loginBtn').onclick = async () => {
+  const r = await fetch('/api/auth/login', { method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ email: $('email').value.trim(), password: $('password').value }) });
+  const j = await r.json();
+  if (!r.ok) { msg('❌ ' + (j.error || 'Login fail'), false); return; }
+  if (j.requiresTotp) { tempToken = j.tempToken; $('totpRow').classList.remove('hidden'); msg('🔐 2FA code dalo (Authenticator app wala)'); return; }
+  token = j.token; apiKey = ''; myEmail = j.account.email; enter();
+};
+$('totpBtn').onclick = async () => {
+  const r = await fetch('/api/auth/2fa/verify', { method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ tempToken, code: $('totpCode').value.trim() }) });
+  const j = await r.json();
+  if (!r.ok) { msg('❌ ' + j.error, false); return; }
+  token = j.token; myEmail = j.account.email; $('totpRow').classList.add('hidden'); enter();
+};
+$('keyBtn').onclick = async () => {
+  apiKey = $('apiKeyInput').value.trim(); token = '';
+  const r = await fetch('/api/auth/me', { headers: H() });
+  if (!r.ok) { msg('❌ API key galat hai', false); return; }
+  myEmail = (await r.json()).account.email; enter();
+};
+$('logoutBtn').onclick = () => { token = ''; apiKey = ''; $('app').classList.add('hidden'); $('loginCard').classList.remove('hidden'); };
+
+async function loadAll() {
+  const [bal, stats, orders, devs, tickets] = await Promise.all([
+    fetch('/api/balance', { headers: H() }), fetch('/api/stats', { headers: H() }),
+    fetch('/api/orders', { headers: H() }), fetch('/api/devices', { headers: H() }), fetch('/api/tickets', { headers: H() })]);
+  if (bal.ok) $('sBalance').textContent = '₹' + (await bal.json()).balance;
+  if (stats.ok) { const s = await stats.json(); $('sTotal').textContent = '₹' + s.totalCollected; $('sToday').textContent = '₹' + s.collectedToday; $('sPaid').textContent = s.paidCount; $('sPending').textContent = s.pendingCount; }
+  if (orders.ok) { const o = await orders.json();
+    $('orders').innerHTML = o.orders.map(x => `<tr><td>${esc(x.orderId)}</td><td>₹${x.amount}</td><td class="${x.status}">${x.status}</td><td>${esc(x.transactionId || '—')}</td><td>${esc((x.createdAt||'').slice(0,19).replace('T',' '))}</td></tr>`).join('') || '<tr><td colspan="5">Koi order nahi</td></tr>'; }
+  if (devs.ok) { const d = await devs.json();
+    $('devices').innerHTML = d.devices.length ? d.devices.map(x => `<div>📱 ${esc(x.name)} — ${x.revoked ? '🔴 Revoked' : '🟢 Active'} · SMS ${x.smsProcessed} · Notif ${x.notificationsProcessed} · Email ${x.emailsProcessed} · Last sync ${esc(x.lastSyncAt || 'kabhi nahi')}</div>`).join('') : '<p class="sub">Koi device register nahi. Capture APK me Register Device dabao.</p>'; }
+  if (tickets.ok) { const t = await tickets.json();
+    $('tickets').innerHTML = t.tickets.map(x => `<div>🎫 <b>${esc(x.subject)}</b> [${esc(x.status)}]<br><span style="color:#a5b4cf">${esc(x.message)}${x.reply ? '<br>↩ Reply: ' + esc(x.reply) : ''}</span></div>`).join(''); }
+  const keysR = await fetch('/api/api-keys', { headers: H() });
+  if (keysR.ok) { const k = await keysR.json();
+    $('apiKeys').innerHTML = `<div>API Key: <code>${esc(k.apiKey || '—')}</code></div><div style="margin-top:6px">API Secret: <code>${esc(k.apiSecret || '—')}</code></div><p class="sub" style="margin-top:6px">${esc(k.webhookSecretHint || k.note || '')}</p>`; }
+}
+
+$('createPay').onclick = async () => {
+  const body = { amount: Number($('amt').value) };
+  if ($('moid').value.trim()) body.merchantOrderId = $('moid').value.trim();
+  const r = await fetch('/api/orders', { method: 'POST', headers: H(), body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) { $('payResult').innerHTML = '❌ ' + esc(j.error || 'Fail'); return; }
+  const o = j.order;
+  $('payResult').innerHTML = `<img class="qr" src="/api/orders/${o.orderId}/qr.png"><br>
+    <div style="margin-top:8px">Payment Link: <a href="${j.payUrl}" target="_blank">${location.origin}${j.payUrl}</a><br>
+    Order: <code>${o.orderId}</code> · Amount: <b>₹${o.amount}</b> · Expires: ${esc(o.expiresAt)}</div>`;
+  await loadAll();
+};
+$('exportCsv').onclick = async () => {
+  const r = await fetch('/api/transactions.csv', { headers: H() });
+  const blob = await r.blob();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'transactions.csv'; a.click();
+};
+$('saveCallback').onclick = async () => { const j = await (await fetch('/api/settings', { method: 'PUT', headers: H(), body: JSON.stringify({ callbackUrl: $('setCallback').value.trim() }) })).json();
+  $('apiMsg').textContent = j.ok ? '✅ Webhook URL save ho gaya' : '❌ ' + j.error; };
+$('saveIps').onclick = async () => { const j = await (await fetch('/api/settings', { method: 'PUT', headers: H(), body: JSON.stringify({ allowedIps: $('setIps').value.trim() }) })).json();
+  $('apiMsg').textContent = j.ok ? '✅ IP list save ho gayi' : '❌ ' + j.error; };
+$('totpSetupBtn').onclick = async () => {
+  const j = await (await fetch('/api/auth/2fa/setup', { method: 'POST', headers: H(), body: '{}' })).json();
+  $('totpMsg').textContent = j.ok ? ('Secret: ' + j.secret + ' — isko Authenticator app me dalo, phir code se ON karo.') : '❌ ' + j.error;
+};
+$('totpEnableBtn').onclick = async () => {
+  const j = await (await fetch('/api/auth/2fa/enable', { method: 'POST', headers: H(), body: JSON.stringify({ code: $('totpEnableCode').value.trim() }) })).json();
+  $('totpMsg').textContent = j.ok ? '✅ 2FA ON ho gaya! Agli baar login par code mangega.' : '❌ ' + j.error;
+};
+$('sendTicket').onclick = async () => {
+  const j = await (await fetch('/api/tickets', { method: 'POST', headers: H(), body: JSON.stringify({ subject: $('tSubject').value, message: $('tMessage').value }) })).json();
+  if (j.ok) { $('tSubject').value = ''; $('tMessage').value = ''; loadAll(); }
+};
+</script>
+</body>
+</html>

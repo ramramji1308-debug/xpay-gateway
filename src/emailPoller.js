@@ -5,6 +5,12 @@ import { firePaymentCallback } from './callback.js';
 import { parseWithAI } from './aiParser.js';
 import { expireOldOrders, matchOrderForTransaction, readDb, writeDb } from './store.js';
 
+function addEvidence(db, ev) {
+  db.evidence ||= [];
+  db.evidence.unshift({ id: `EVD_${crypto.randomBytes(4).toString('hex').toUpperCase()}`, receivedAt: new Date().toISOString(), ...ev });
+  if (db.evidence.length > 1000) db.evidence = db.evidence.slice(0, 1000);
+}
+
 const FOLDERS_TO_CHECK = ['[Gmail]/Spam', 'INBOX'];
 
 function stripHtml(html) {
@@ -85,6 +91,11 @@ export async function pollGmailOnce({ user, pass, expiryMinutes = 15 }) {
 
           const matchedOrder = matchOrderForTransaction(db, transaction);
           transaction.partnerId = matchedOrder?.partnerId || null;
+          addEvidence(db, {
+            partnerId: matchedOrder?.partnerId || null, orderId: matchedOrder?.orderId || null,
+            source: `email:${folder}`, amount: parsed.amount, utr: parsed.utr, sender: parsed.sender,
+            status: matchedOrder ? 'MATCHED' : 'UNMATCHED', raw: String(parsed.raw || '').slice(0, 400),
+          });
           if (matchedOrder) {
             matchedCount++;
             // writeDb happens below; callback fired after save at loop end via queue
