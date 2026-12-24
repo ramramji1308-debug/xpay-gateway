@@ -74,7 +74,9 @@ async function tick() {
     return;
   }
   if (o.status === 'EXPIRED' || o.status === 'CANCELLED') {
-    $('status').innerHTML = '<span class="err">Ye order ' + o.status + ' hai. Naya order banao.</span>';
+    clearInterval(timer);
+    $('status').innerHTML = '<span class="err" style="font-size:20px">❌ Payment Failed / Expired</span><br>Ye order ' + o.status + ' hai — payment nahi hui. Agar paisa kat gaya hai to UTR ke saath support ko batao. Naya order bana ke dobara try karo.';
+    $('upiBtn').style.display = 'none';
   }
   if (expiresAt) {
     const s = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));

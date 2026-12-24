@@ -608,14 +608,21 @@ app.get('/api/stats', requireAuth, (req, res) => {
   const pid = scopedPartnerId(req);
   const scoped = (list) => (pid ? list.filter((o) => (o.partnerId || 'master') === pid) : list);
   const paid = scoped(db.orders).filter((o) => o.status === 'PAID');
-  const today = new Date().toDateString();
+  const now = new Date();
+  const today = now.toDateString();
   const sum = (list) => Math.round(list.reduce((s, o) => s + o.amount, 0) * 100) / 100;
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const allScoped = scoped(db.orders);
   res.json({
     ok: true,
     totalCollected: sum(paid),
     collectedToday: sum(paid.filter((o) => new Date(o.paidAt || o.createdAt).toDateString() === today)),
+    collectedMonth: sum(paid.filter((o) => new Date(o.paidAt || o.createdAt) >= monthStart)),
     paidCount: paid.length,
-    pendingCount: scoped(db.orders).filter((o) => o.status === 'PENDING').length,
+    pendingCount: allScoped.filter((o) => o.status === 'PENDING').length,
+    failedCount: allScoped.filter((o) => o.status === 'EXPIRED' || o.status === 'CANCELLED' || o.status === 'FAILED').length,
+    totalTransactions: allScoped.length,
+    successRate: allScoped.length ? Math.round((paid.length / allScoped.length) * 1000) / 10 : 0,
     transactionCount: scoped(db.transactions).length,
   });
 });
@@ -647,6 +654,13 @@ app.get('/api/orders/:orderId', (req, res) => {
     transactionId: order.transactionId,
     utr: order.utr || order.bankUtr || null,
     merchantOrderId: order.merchantOrderId || null,
+    partnerId: order.partnerId || 'master',
+    paymentMethod: 'UPI',
+    verificationStatus: order.verificationStatus || null,
+    bankConfirmed: Boolean(order.bankConfirmed),
+    feeCharged: order.feeCharged ?? null,
+    refundedAmount: order.refundedAmount || 0,
+    latePayment: Boolean(order.latePayment),
   });
 });
 
@@ -673,15 +687,32 @@ app.post('/api/orders/:orderId/cancel', (req, res) => {
   });
 });
 
-// 4. List recent orders (partner-wise filter)
+function applyTxFilters(list, req) {
+  const q = req.query;
+  let out = list;
+  if (q.search) {
+    const needle = String(q.search).toLowerCase();
+    out = out.filter((x) => [x.orderId, x.merchantOrderId, x.transactionId, x.utr, x.txId].some((v) => String(v || '').toLowerCase().includes(needle)));
+  }
+  if (q.from) { const t = new Date(q.from); if (!isNaN(t)) out = out.filter((x) => new Date(x.createdAt || x.receivedAt) >= t); }
+  if (q.to) { const t = new Date(q.to); t.setHours(23, 59, 59, 999); if (!isNaN(t)) out = out.filter((x) => new Date(x.createdAt || x.receivedAt) <= t); }
+  if (q.minAmount) out = out.filter((x) => Number(x.amount) >= Number(q.minAmount));
+  if (q.maxAmount) out = out.filter((x) => Number(x.amount) <= Number(q.maxAmount));
+  if (q.status) out = out.filter((x) => x.status === String(q.status).toUpperCase());
+  return out;
+}
+
+// 4. List recent orders (partner-wise + search/date/amount filters)
 app.get('/api/orders', requireAuth, (req, res) => {
   const db = readDb();
   if (expireOldOrders(db, ORDER_EXPIRY_MINUTES)) {
     writeDb(db);
   }
   const pid = scopedPartnerId(req);
-  const orders = pid ? db.orders.filter((o) => (o.partnerId || 'master') === pid) : db.orders;
-  res.json({ ok: true, orders: orders.slice(0, 50) });
+  let orders = pid ? db.orders.filter((o) => (o.partnerId || 'master') === pid) : db.orders;
+  orders = applyTxFilters(orders, req);
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+  res.json({ ok: true, orders: orders.slice(0, limit) });
 });
 
 // Shared credit processing for every source (notification / SMS).
@@ -777,8 +808,10 @@ app.post('/api/webhook/sms', requireApiKey, async (req, res) => {
 app.get('/api/transactions', requireAuth, (req, res) => {
   const db = readDb();
   const pid = scopedPartnerId(req);
-  const txs = pid ? db.transactions.filter((t) => t.partnerId === pid) : db.transactions;
-  res.json({ ok: true, transactions: txs.slice(0, 50) });
+  let txs = pid ? db.transactions.filter((t) => t.partnerId === pid) : db.transactions;
+  txs = applyTxFilters(txs, req);
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+  res.json({ ok: true, transactions: txs.slice(0, limit) });
 });
 
 // ---------- 2FA (TOTP) ----------
@@ -1105,7 +1138,7 @@ app.put('/api/tickets/:id', requireMaster, (req, res) => {
 // ---------- CSV exports ----------
 app.get('/api/transactions.csv', requireAuth, (req, res) => {
   const db = readDb();
-  const rows = scopedList(req, db.transactions || []).map((t) => ({
+  const rows = applyTxFilters(scopedList(req, db.transactions || []), req).map((t) => ({
     txId: t.txId, amount: t.amount, sender: t.sender || '', utr: t.utr || '',
     source: t.source || t.sourceApp || '', matchedOrderId: t.matchedOrderId || '', receivedAt: t.receivedAt,
   }));
@@ -1114,7 +1147,7 @@ app.get('/api/transactions.csv', requireAuth, (req, res) => {
 });
 app.get('/api/orders.csv', requireAuth, (req, res) => {
   const db = readDb();
-  const rows = scopedList(req, db.orders || []).map((o) => ({
+  const rows = applyTxFilters(scopedList(req, db.orders || []), req).map((o) => ({
     orderId: o.orderId, merchantOrderId: o.merchantOrderId || '', amount: o.amount, baseAmount: o.baseAmount,
     status: o.status, utr: o.transactionId || '', createdAt: o.createdAt, paidAt: o.paidAt || '',
   }));

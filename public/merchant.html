@@ -71,8 +71,11 @@
       <div class="stat"><span>Balance (ledger)</span><b id="sBalance">—</b></div>
       <div class="stat"><span>Total Collection</span><b id="sTotal">—</b></div>
       <div class="stat"><span>Aaj Ka Collection</span><b id="sToday">—</b></div>
+      <div class="stat"><span>Monthly Collection</span><b id="sMonthly">—</b></div>
       <div class="stat"><span>Paid Orders</span><b id="sPaid">—</b></div>
       <div class="stat"><span>Pending</span><b id="sPending">—</b></div>
+      <div class="stat"><span>Total Transactions</span><b id="sTxTotal">—</b></div>
+      <div class="stat"><span>Failed / Expired</span><b id="sFailed">—</b></div>
       <div class="stat"><span>Success Rate</span><b id="sRate">—</b></div>
     </div>
 
@@ -92,9 +95,27 @@
     </div>
 
     <div class="card" id="txCard">
-      <h3>🧾 Meri Transactions</h3>
-      <button class="sec" id="exportCsv" style="margin-bottom:10px">⬇ CSV Download</button>
-      <div style="overflow-x:auto"><table><thead><tr><th>Order</th><th>Amount</th><th>Status</th><th>UTR/Txn</th><th>Time</th></tr></thead><tbody id="orders"></tbody></table></div>
+      <h3>🧾 Transaction History</h3>
+      <div class="row" style="margin-bottom:10px">
+        <label style="flex:2">🔎 Search (Order ID / Merchant Order / UTR)<input id="fSearch" placeholder="XPAY_…, SHOP_1001, UTR…"></label>
+        <label>From Date<input id="fFrom" type="date"></label>
+        <label>To Date<input id="fTo" type="date"></label>
+        <label>Min ₹<input id="fMin" type="number" min="0"></label>
+        <label>Max ₹<input id="fMax" type="number" min="0"></label>
+        <label>Status<select id="fStatus"><option value="">Sab</option><option>PENDING</option><option>PAID</option><option>EXPIRED</option><option>CANCELLED</option></select></label>
+        <button id="fApply">Filter Lagao</button>
+        <button class="sec" id="fClear">Clear</button>
+        <button class="sec" id="exportCsv">⬇ CSV/Excel Download</button>
+      </div>
+      <div style="overflow-x:auto"><table><thead><tr><th>Transaction ID</th><th>Merchant Order</th><th>Amount</th><th>Status</th><th>UTR</th><th>Date &amp; Time</th><th>Action</th></tr></thead><tbody id="orders"></tbody></table></div>
+      <div id="txDetail" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card" id="settlementCard">
+      <h3>🏦 Settlement History</h3>
+      <div id="settlementsList"><p class="sub">Loading…</p></div>
+      <h3 style="margin-top:18px">↩️ Refunds</h3>
+      <div id="refundsList"><p class="sub">Loading…</p></div>
     </div>
 
     <div class="card" id="apiCard">
@@ -242,15 +263,67 @@ $('keyBtn').onclick = async () => {
 };
 $('logoutBtn').onclick = () => { token = ''; apiKey = ''; $('app').classList.add('hidden'); $('loginCard').classList.remove('hidden'); };
 
+function txQuery() {
+  const p = new URLSearchParams();
+  if ($('fSearch')?.value.trim()) p.set('search', $('fSearch').value.trim());
+  if ($('fFrom')?.value) p.set('from', $('fFrom').value);
+  if ($('fTo')?.value) p.set('to', $('fTo').value);
+  if ($('fMin')?.value) p.set('minAmount', $('fMin').value);
+  if ($('fMax')?.value) p.set('maxAmount', $('fMax').value);
+  if ($('fStatus')?.value) p.set('status', $('fStatus').value);
+  const q = p.toString();
+  return q ? '&' + q : '';
+}
+window.showDetail = async orderId => {
+  const local = (window._orders || []).find(x => x.orderId === orderId);
+  let o = local;
+  if (!o) { const r = await fetch('/api/orders/' + orderId); o = await r.json(); }
+  const row = (k, v) => `<tr><td style="color:#94a3b8;width:38%">${k}</td><td>${esc(v ?? '—')}</td></tr>`;
+  $('txDetail').innerHTML = `<b>Transaction Details</b><div style="overflow-x:auto;margin-top:8px"><table>
+    ${row('Transaction ID', o.orderId)}${row('Merchant Order ID', o.merchantOrderId)}
+    ${row('Amount', '₹' + o.amount)}${row('Base Amount', '₹' + (o.baseAmount ?? o.amount))}
+    ${row('UTR / Bank Reference', o.utr)}${row('Gateway Txn ID', o.transactionId)}
+    ${row('Payment Status', o.status)}${row('Verification', o.verificationStatus)}
+    ${row('Bank Confirmed', o.bankConfirmed ? 'Yes' : 'No')}${row('Payment Method', o.paymentMethod || 'UPI')}
+    ${row('Merchant ID', o.partnerId)}${row('Fee Charged', o.feeCharged != null ? '₹' + o.feeCharged : '—')}
+    ${row('Refunded', o.refundedAmount ? '₹' + o.refundedAmount : '—')}
+    ${row('Date & Time', (o.createdAt || '').slice(0,19).replace('T',' '))}${row('Paid At', o.paidAt ? o.paidAt.slice(0,19).replace('T',' ') : '—')}
+    ${row('Expiry', o.expiresAt ? o.expiresAt.slice(0,19).replace('T',' ') : '—')}
+  </table></div>`;
+  $('txDetail').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+};
+window.askRefund = async orderId => {
+  const amt = prompt(`Refund amount dalo (order ${orderId}):`);
+  if (!amt) return;
+  const r = await fetch('/api/refunds', { method: 'POST', headers: H(), body: JSON.stringify({ orderId, amount: Number(amt), reason: 'Merchant panel se request' }) });
+  const j = await r.json();
+  alert(r.ok ? '✅ Refund request bhej di — super admin approve karega, phir bank/PSP se paisa wapas hoga.' : '❌ ' + (j.error || 'Fail'));
+  if (r.ok) loadAll();
+};
+async function loadSettlements() {
+  try {
+    const [st, rf] = await Promise.all([fetch('/api/settlements', { headers: H() }), fetch('/api/refunds', { headers: H() })]);
+    if (st.ok) { const j = await st.json(); $('settlementsList').innerHTML = (j.settlements || []).map(x => `${esc(x.id)} · ₹${x.amount} · <b>${esc(x.status)}</b> · ${esc((x.createdAt||'').slice(0,19).replace('T',' '))}`).join('<br>') || '<span class="sub">Koi settlement nahi abhi — PAID orders ka balance yahan settle hoga.</span>'; }
+    if (rf.ok) { const j = await rf.json(); $('refundsList').innerHTML = (j.refunds || []).map(x => `${esc(x.id)} · Order ${esc(x.orderId)} · ₹${x.amount} · <b>${esc(x.status)}</b>`).join('<br>') || '<span class="sub">Koi refund nahi.</span>'; }
+  } catch(e) {}
+}
+$('fApply').onclick = () => loadAll();
+$('fClear').onclick = () => { ['fSearch','fFrom','fTo','fMin','fMax'].forEach(id => $(id).value = ''); $('fStatus').value = ''; loadAll(); };
+
 async function loadAll() {
   const [bal, stats, orders, devs, tickets] = await Promise.all([
     fetch('/api/balance', { headers: H() }), fetch('/api/stats', { headers: H() }),
-    fetch('/api/orders', { headers: H() }), fetch('/api/devices', { headers: H() }), fetch('/api/tickets', { headers: H() })]);
+    fetch('/api/orders?limit=100' + txQuery(), { headers: H() }), fetch('/api/devices', { headers: H() }), fetch('/api/tickets', { headers: H() })]);
   if (bal.ok) $('sBalance').textContent = '₹' + (await bal.json()).balance;
-  if (stats.ok) { const s = await stats.json(); $('sTotal').textContent = '₹' + s.totalCollected; $('sToday').textContent = '₹' + s.collectedToday; $('sPaid').textContent = s.paidCount; $('sPending').textContent = s.pendingCount; }
+  if (stats.ok) { const s = await stats.json(); $('sTotal').textContent = '₹' + s.totalCollected; $('sToday').textContent = '₹' + s.collectedToday; $('sMonthly').textContent = '₹' + (s.collectedMonth ?? 0); $('sPaid').textContent = s.paidCount; $('sPending').textContent = s.pendingCount; $('sTxTotal').textContent = s.totalTransactions ?? '—'; $('sFailed').textContent = s.failedCount ?? '—'; }
   drawChart();
-  if (orders.ok) { const o = await orders.json();
-    $('orders').innerHTML = o.orders.map(x => `<tr><td>${esc(x.orderId)}</td><td>₹${x.amount}</td><td class="${x.status}">${x.status}</td><td>${esc(x.transactionId || '—')}</td><td>${esc((x.createdAt||'').slice(0,19).replace('T',' '))} <a href="/invoice/${x.orderId}" target="_blank" style="color:#7dd3fc">Invoice</a></td></tr>`).join('') || '<tr><td colspan="5">Koi order nahi</td></tr>'; }
+  if (orders.ok) { const o = await orders.json(); window._orders = o.orders;
+    $('orders').innerHTML = o.orders.map(x => `<tr>
+      <td><a href="#" onclick="showDetail('${x.orderId}');return false" style="color:#7dd3fc">${esc(x.orderId)}</a></td>
+      <td>${esc(x.merchantOrderId || '—')}</td><td>₹${x.amount}</td><td class="${x.status}">${x.status}</td>
+      <td>${esc(x.utr || x.transactionId || '—')}</td><td>${esc((x.createdAt||'').slice(0,19).replace('T',' '))}</td>
+      <td><a href="/invoice/${x.orderId}" target="_blank" style="color:#7dd3fc">Invoice</a>${x.status === 'PAID' ? ` · <a href="#" onclick="askRefund('${x.orderId}');return false" style="color:#f87171">Refund</a>` : ''}</td></tr>`).join('') || '<tr><td colspan="7">Koi transaction nahi (filter check karo)</td></tr>'; }
+  loadSettlements();
   if (devs.ok) { const d = await devs.json();
     $('devices').innerHTML = d.devices.length ? d.devices.map(x => `<div>📱 ${esc(x.name)} — ${x.revoked ? '🔴 Revoked' : '🟢 Active'} · SMS ${x.smsProcessed} · Notif ${x.notificationsProcessed} · Email ${x.emailsProcessed} · Last sync ${esc(x.lastSyncAt || 'kabhi nahi')}</div>`).join('') : '<p class="sub">Koi device register nahi. Capture APK me Register Device dabao.</p>'; }
   if (tickets.ok) { const t = await tickets.json();
@@ -274,7 +347,7 @@ $('createPay').onclick = async () => {
   await loadAll();
 };
 $('exportCsv').onclick = async () => {
-  const r = await fetch('/api/transactions.csv', { headers: H() });
+  const r = await fetch('/api/transactions.csv?' + txQuery().slice(1), { headers: H() });
   const blob = await r.blob();
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'transactions.csv'; a.click();
 };
