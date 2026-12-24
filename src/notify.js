@@ -6,9 +6,9 @@
  * Bina keys ke koi fake "sent" claim nahi hota; sirf log me skip dikhta hai.
  */
 
-export async function notifyTelegram(text) {
+export async function notifyTelegram(text, chatIdOverride) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_CHAT_ID;
+  const chatId = chatIdOverride || process.env.TELEGRAM_CHAT_ID;
   if (!token || !chatId) return { sent: false, reason: 'telegram-not-configured' };
   try {
     const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
@@ -75,7 +75,12 @@ export function notifyPaymentPaid(order, transaction, recipient = {}) {
     `Source: ${transaction?.source || 'unknown'}`,
   ].filter(Boolean).join('\n');
 
-  if (prefs.telegram !== false) notifyTelegram(lines).catch(() => {});
+  if (prefs.telegram !== false) {
+    notifyTelegram(lines).catch(() => {});
+    if (recipient.telegramChatId && String(recipient.telegramChatId) !== String(process.env.TELEGRAM_CHAT_ID || '')) {
+      notifyTelegram(lines, recipient.telegramChatId).catch(() => {});
+    }
+  }
   if (prefs.email !== false && recipient.email) {
     sendEmail({
       to: recipient.email,

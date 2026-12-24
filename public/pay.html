@@ -26,6 +26,7 @@
 <div class="wrap"><div class="card" id="card">
   <img id="bizLogo" class="bizlogo" alt="" style="display:none">
   <div class="muted" id="biz">Loading…</div>
+  <div id="welcomeText" style="font-size:14px;color:#475569;margin-top:2px"></div>
   <h1 id="title">UPI Payment</h1>
   <div class="amt" id="amount">₹—</div>
   <img class="qr" id="qr" alt="UPI QR code" />
@@ -35,6 +36,7 @@
   <div class="muted" style="margin-top:10px">UPI ID: <code id="upiId">—</code></div>
   <p class="muted">Order: <code id="oid">—</code><br>Expires in <span class="timer" id="timer">—</span></p>
   <p id="status" class="muted">Payment ka wait ho raha hai… payment aate hi auto-confirm ho jayega.</p>
+  <div id="footerText" class="muted" style="margin-top:14px;font-size:12px"></div>
 </div></div>
 <script>
 const orderId = location.pathname.split('/').pop();
@@ -49,6 +51,8 @@ async function load() {
   if (cfg.secondaryColor) document.documentElement.style.setProperty('--p2', cfg.secondaryColor);
   if (cfg.logoImage) { const im = $('bizLogo'); im.src = cfg.logoImage; im.style.display = ''; }
   if (cfg.uploadedQr) $('status').textContent = 'QR scan karke exact amount dalo — payment aate hi auto-confirm ho jayega.';
+  if (cfg.welcomeText) $('welcomeText').textContent = cfg.welcomeText;
+  if (cfg.footerText) $('footerText').textContent = cfg.footerText;
   $('upiId').textContent = cfg.upiId;
   $('oid').textContent = orderId;
 

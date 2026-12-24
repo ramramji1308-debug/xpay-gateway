@@ -152,6 +152,18 @@
       </div>
       <div id="tickets" style="margin-top:10px"></div>
     </div>
+    <div class="card" id="upiAccountsCard">
+      <h3>🏦 Multiple UPI / Bank Accounts (Routing)</h3>
+      <p class="sub">Ek se zyada UPI ID rakho — har naya order auto us account par jayega jispar aaj sabse kam orders hain. Kisi order par khaas account chahiye to API me <code>upiAccountId</code> bhej sakte ho.</p>
+      <div id="upiAccountsList"><p class="sub">Loading…</p></div>
+      <div class="row" style="margin-top:10px">
+        <label>Account Label<input id="upLabel" placeholder="HDFC Current"></label>
+        <label>UPI ID<input id="upUpi" placeholder="shop@okhdfcbank"></label>
+        <button id="upAdd">+ Account Jodo</button>
+      </div>
+      <div id="upMsg" class="okmsg"></div>
+    </div>
+
     <div class="card" id="brandCard">
       <h3>🎨 Meri Branding (White-Label)</h3>
       <p class="sub">Ye naam, logo aur rang tumhare payment page par dikhega.</p>
@@ -162,6 +174,9 @@
         <label>Support Email<input id="bSupportEmail"></label>
         <label>Support Phone<input id="bSupportPhone"></label>
         <label>Custom Domain (display)<input id="bDomain" placeholder="pay.merishop.com"></label>
+        <label>Welcome Text (pay page par)<input id="bWelcome" placeholder="Hamari dukaan par swagat hai!"></label>
+        <label>Footer Text (pay page par)<input id="bFooter" placeholder="Questions? WhatsApp karo…"></label>
+        <label>Telegram Chat ID (apne alerts ke liye)<input id="bTelegram" placeholder="jaise 123456789"></label>
       </div>
       <div class="row" style="margin-top:10px;align-items:center">
         <img id="bLogoPreview" style="height:52px;border-radius:10px;background:#fff;padding:4px;display:none" alt="logo">
@@ -243,6 +258,10 @@ async function enter() {
     if (st.supportEmail) $('bSupportEmail').value = st.supportEmail;
     if (st.supportPhone) $('bSupportPhone').value = st.supportPhone;
     if (st.customDomain) $('bDomain').value = st.customDomain;
+    if (st.welcomeText) $('bWelcome').value = st.welcomeText;
+    if (st.footerText) $('bFooter').value = st.footerText;
+    if (st.telegramChatId) $('bTelegram').value = st.telegramChatId;
+    myUpiAccounts = st.upiAccounts || []; renderUpiAccounts();
     if (st.logoImage) { $('bLogoPreview').src = st.logoImage; $('bLogoPreview').style.display = ''; browserLogo = st.logoImage; }
     const perms = st.permissions || {};
     const hide = (id, key) => { if (perms[key] === false) $(id).classList.add('hidden'); };
@@ -398,12 +417,41 @@ $('sendTicket').onclick = async () => {
   if (j.ok) { $('tSubject').value = ''; $('tMessage').value = ''; loadAll(); }
 };
 let browserLogo = null;
+let myUpiAccounts = [];
+async function renderUpiAccounts() {
+  const r = await fetch('/api/analytics/upi-accounts', { headers: H() });
+  let stats = {};
+  if (r.ok) { const j = await r.json(); (j.accounts || []).forEach(a => { stats[a.id] = a; }); }
+  $('upiAccountsList').innerHTML = myUpiAccounts.length ? myUpiAccounts.map(a => {
+    const s = stats[a.id] || {};
+    return `<div>🏦 <b>${esc(a.label)}</b> · <code>${esc(a.upiId)}</code> · Aaj: ${s.ordersToday ?? 0} orders · Total paid: ₹${s.paidTotal ?? 0} ${a.active === false ? '🔴 Band' : '🟢 Active'}
+    <button class="sec" style="padding:4px 9px;font-size:12px" onclick="upToggle('${a.id}')">ON/OFF</button>
+    <button class="sec" style="padding:4px 9px;font-size:12px" onclick="upRemove('${a.id}')">Hatao</button></div>`;
+  }).join('') : '<p class="sub">Koi extra account nahi — abhi primary UPI ID (settings wali) use hota hai. Upar se jodo to routing chalu ho jayega.</p>';
+}
+async function saveUpiAccounts(msg) {
+  const r = await fetch('/api/settings', { method: 'PUT', headers: H(), body: JSON.stringify({ upiAccounts: myUpiAccounts }) });
+  const j = await r.json();
+  $('upMsg').style.color = r.ok ? '#4ade80' : '#f87171';
+  $('upMsg').textContent = r.ok ? '✅ ' + msg : '❌ ' + j.error;
+  if (r.ok) { myUpiAccounts = j.settings.upiAccounts || myUpiAccounts; renderUpiAccounts(); }
+}
+window.upToggle = id => { const a = myUpiAccounts.find(x => x.id === id); if (a) { a.active = a.active === false ? true : false; saveUpiAccounts('Account ON/OFF ho gaya.'); } };
+window.upRemove = id => { myUpiAccounts = myUpiAccounts.filter(x => x.id !== id); saveUpiAccounts('Account hata diya.'); };
+$('upAdd').onclick = () => {
+  const upi = $('upUpi').value.trim(), label = $('upLabel').value.trim() || upi;
+  if (!upi) { $('upMsg').textContent = '❌ UPI ID dalo'; return; }
+  myUpiAccounts.push({ label, upiId: upi, active: true });
+  $('upUpi').value = ''; $('upLabel').value = '';
+  saveUpiAccounts('Naya UPI account jud gaya — routing isse bhi hoga.');
+};
 $('bLogoFile').onchange = () => { const f = $('bLogoFile').files[0]; if (!f) return;
   const r = new FileReader(); r.onload = () => { browserLogo = r.result; $('bLogoPreview').src = browserLogo; $('bLogoPreview').style.display = ''; }; r.readAsDataURL(f); };
 $('saveBrand').onclick = async () => {
   const j = await (await fetch('/api/settings', { method: 'PUT', headers: H(), body: JSON.stringify({
     brandName: $('bName').value.trim(), primaryColor: $('bColor1').value, secondaryColor: $('bColor2').value,
     supportEmail: $('bSupportEmail').value.trim(), supportPhone: $('bSupportPhone').value.trim(), customDomain: $('bDomain').value.trim(),
+    welcomeText: $('bWelcome').value.trim(), footerText: $('bFooter').value.trim(), telegramChatId: $('bTelegram').value.trim(),
     logoImage: browserLogo }) })).json();
   $('brandMsg').textContent = j.ok ? '✅ Branding save! Payment page par dikhega.' : '❌ ' + j.error;
   if (j.ok) enter();

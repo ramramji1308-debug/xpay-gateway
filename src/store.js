@@ -99,12 +99,12 @@ function recordPaymentLedger(db, order, transaction) {
   const now = new Date().toISOString();
   db.ledger.unshift({
     id: `LED_${Math.random().toString(16).slice(2, 10).toUpperCase()}`, partnerId: order.partnerId || 'master',
-    orderId: order.orderId, type: 'CREDIT', amount: order.amount, fee: 0, utr: transaction.utr || null, createdAt: now,
+    orderId: order.orderId, upiAccountId: order.upiAccountId || null, type: 'CREDIT', amount: order.amount, fee: 0, utr: transaction.utr || null, createdAt: now,
   });
   if (fee > 0) {
     db.ledger.unshift({
       id: `LED_${Math.random().toString(16).slice(2, 10).toUpperCase()}`, partnerId: order.partnerId || 'master',
-      orderId: order.orderId, type: 'FEE', amount: -fee, fee, utr: transaction.utr || null, createdAt: now,
+      orderId: order.orderId, upiAccountId: order.upiAccountId || null, type: 'FEE', amount: -fee, fee, utr: transaction.utr || null, createdAt: now,
     });
   }
   order.feeCharged = fee;

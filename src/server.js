@@ -204,6 +204,8 @@ function accountSettings(account, db) {
       permissions: normalizePermissions(p.permissions),
       notifyPrefs: { telegram: !(p.notifyPrefs && p.notifyPrefs.telegram === false), email: !(p.notifyPrefs && p.notifyPrefs.email === false) },
       pspProvider: p.pspProvider || '', pspAccountRef: p.pspAccountRef || '', pspMode: p.pspMode || 'disabled',
+      telegramChatId: p.telegramChatId || '', footerText: p.footerText || '', welcomeText: p.welcomeText || '',
+      upiAccounts: Array.isArray(p.upiAccounts) ? p.upiAccounts : [],
       settlementCycle: p.settlementCycle || 'manual', autoSettle: Boolean(p.autoSettle),
     };
   }
@@ -230,6 +232,8 @@ function accountSettings(account, db) {
     permissions: normalizePermissions(null),
     notifyPrefs: { telegram: !(m.notifyPrefs && m.notifyPrefs.telegram === false), email: !(m.notifyPrefs && m.notifyPrefs.email === false) },
     pspProvider: m.pspProvider || '', pspAccountRef: m.pspAccountRef || '', pspMode: m.pspMode || 'disabled',
+    telegramChatId: m.telegramChatId || '', footerText: m.footerText || '', welcomeText: m.welcomeText || '',
+    upiAccounts: Array.isArray(m.upiAccounts) ? m.upiAccounts : [],
     settlementCycle: m.settlementCycle || 'manual', autoSettle: Boolean(m.autoSettle),
     orderExpiryMinutes: ORDER_EXPIRY_MINUTES,
   };
@@ -334,7 +338,7 @@ app.get('/api/config', (req, res) => {
     const order = db.orders.find((o) => o.orderId === req.query.orderId);
     if (order) {
       const settings = accountSettings({ role: order.partnerId === 'master' ? 'master' : 'partner', id: order.partnerId }, db);
-      return res.json({ ok: true, businessName: settings.businessName, merchantName: settings.merchantName, upiId: settings.upiId, orderId: order.orderId, amount: order.amount, uploadedQr: Boolean(settings.useUploadedQr && settings.qrImage), brandName: settings.brandName, primaryColor: settings.primaryColor, secondaryColor: settings.secondaryColor, logoImage: settings.logoImage || null, supportEmail: settings.supportEmail, supportPhone: settings.supportPhone });
+      return res.json({ ok: true, businessName: settings.businessName, merchantName: settings.merchantName, upiId: settings.upiId, orderId: order.orderId, amount: order.amount, uploadedQr: Boolean(settings.useUploadedQr && settings.qrImage), brandName: settings.brandName, primaryColor: settings.primaryColor, secondaryColor: settings.secondaryColor, logoImage: settings.logoImage || null, supportEmail: settings.supportEmail, supportPhone: settings.supportPhone, footerText: settings.footerText, welcomeText: settings.welcomeText, upiId: (new URLSearchParams((order.upiLink || '').split('?')[1] || '').get('pa') || settings.upiId) });
     }
   }
   res.json({ ok: true, businessName: BUSINESS_NAME, merchantName: MERCHANT_NAME, upiId: UPI_ID });
@@ -446,6 +450,20 @@ app.put('/api/settings', requireAuth, requirePermission('settings'), (req, res) 
   if (req.body?.settlementCycle !== undefined && ['manual', 'T+0', 'T+1'].includes(String(req.body.settlementCycle))) patch.settlementCycle = String(req.body.settlementCycle);
   if (req.body?.phone !== undefined) patch.phone = String(req.body.phone).trim();
   if (req.body?.lowBalanceThreshold !== undefined) patch.lowBalanceThreshold = Number(req.body.lowBalanceThreshold) || 0;
+  if (req.body?.telegramChatId !== undefined) patch.telegramChatId = String(req.body.telegramChatId).trim();
+  if (req.body?.footerText !== undefined) patch.footerText = String(req.body.footerText).trim();
+  if (req.body?.welcomeText !== undefined) patch.welcomeText = String(req.body.welcomeText).trim();
+  if (req.body?.upiAccounts !== undefined) {
+    const list = Array.isArray(req.body.upiAccounts) ? req.body.upiAccounts.slice(0, 10) : null;
+    if (!list) return res.status(400).json({ ok: false, error: 'upiAccounts array hona chahiye' });
+    const cleaned = [];
+    for (const a of list) {
+      const upiId = String(a?.upiId || '').trim();
+      if (!/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(upiId)) return res.status(400).json({ ok: false, error: 'Har UPI account ka sahi UPI ID dalo' });
+      cleaned.push({ id: a.id && String(a.id).startsWith('UPA_') ? String(a.id) : `UPA_${crypto.randomBytes(3).toString('hex').toUpperCase()}`, label: String(a.label || upiId).slice(0, 40), upiId, active: a.active !== false });
+    }
+    patch.upiAccounts = cleaned;
+  }
   if (req.body?.autoSettle !== undefined) patch.autoSettle = Boolean(req.body.autoSettle);
   if (req.account.role === 'master' && req.body?.orderExpiryMinutes !== undefined) {
     const mins = Math.min(120, Math.max(1, Number(req.body.orderExpiryMinutes) || 5));
@@ -571,7 +589,7 @@ app.get('/health', (_req, res) => {
 
 // 1. Create a payment order / session (5-min expiry, expires old PENDING for same deviceId)
 app.post('/api/orders', requireAuth, requirePermission('createOrder'), (req, res) => {
-  const { amount, note = '', metadata = {}, uniquePaise = true, deviceId = null, merchantOrderId = null, callbackUrl = null } = req.body || {};
+  const { amount, note = '', metadata = {}, uniquePaise = true, deviceId = null, merchantOrderId = null, callbackUrl = null, upiAccountId = null } = req.body || {};
   const parsedAmount = Number(amount);
 
   if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
@@ -647,8 +665,25 @@ app.post('/api/orders', requireAuth, requirePermission('createOrder'), (req, res
   // even when the caller passes a custom note.
   const tn = note ? `${note} ${orderId}`.slice(0, 80) : orderId;
 
+  // Multiple UPI routing: explicit account, warna aaj sabse kam use hua active account
+  let chosenAccount = null;
+  const _activeAccounts = (settings.upiAccounts || []).filter((a) => a.active !== false && a.upiId);
+  if (_activeAccounts.length) {
+    chosenAccount = _activeAccounts.find((a) => a.id === upiAccountId) || null;
+    if (!chosenAccount) {
+      const _todayStr = new Date().toDateString();
+      let best = null, bestCount = Infinity;
+      for (const a of _activeAccounts) {
+        const c = db.orders.filter((o) => (o.partnerId || 'master') === partnerId && o.upiAccountId === a.id && new Date(o.createdAt).toDateString() === _todayStr).length;
+        if (c < bestCount) { bestCount = c; best = a; }
+      }
+      chosenAccount = best;
+    }
+  }
+  const payUpiId = chosenAccount?.upiId || settings.upiId;
+
   const upiParams = new URLSearchParams({
-    pa: settings.upiId,
+    pa: payUpiId,
     pn: settings.merchantName,
     am: finalAmount.toFixed(2),
     cu: 'INR',
@@ -659,6 +694,8 @@ app.post('/api/orders', requireAuth, requirePermission('createOrder'), (req, res
     orderId,
     sessionId: orderId,
     partnerId,
+    upiAccountId: chosenAccount?.id || null,
+    upiIdUsed: payUpiId,
     merchantOrderId: merchantOrderId || null,
     callbackUrl: callbackUrl || settings.callbackUrl || null,
     deviceId,
@@ -868,7 +905,7 @@ async function processCredit(parsed, { packageName = '', source = 'notification'
   if (matchedOrder) {
     { const _partner = (db.partners || []).find((x) => x.id === matchedOrder.partnerId);
     const _prefs = accountSettings({ role: matchedOrder.partnerId === 'master' ? 'master' : 'partner', id: matchedOrder.partnerId }, db).notifyPrefs;
-    notifyPaymentPaid(matchedOrder, transaction, { prefs: _prefs, email: _partner?.email || ADMIN_EMAIL, phone: _partner?.phone || db.masterSettings?.phone || '' });
+    notifyPaymentPaid(matchedOrder, transaction, { prefs: _prefs, email: _partner?.email || ADMIN_EMAIL, phone: _partner?.phone || db.masterSettings?.phone || '', telegramChatId: _partner?.telegramChatId || db.masterSettings?.telegramChatId || '' });
     // Low balance alert (roz ek baar, threshold set ho to)
     const _threshold = Number(_partner?.lowBalanceThreshold) || 0;
     if (_threshold > 0) {
@@ -1687,6 +1724,74 @@ app.post('/api/orders/:orderId/verify-utr', requireAuth, (req, res) => {
   });
 });
 
+// ---------- UPI account routing analytics ----------
+app.get('/api/analytics/upi-accounts', requireAuth, (req, res) => {
+  const db = readDb();
+  const pid = scopedPartnerId(req) || req.account.id;
+  const settings = accountSettings({ role: pid === 'master' ? 'master' : 'partner', id: pid }, db);
+  const mine = db.orders.filter((o) => (o.partnerId || 'master') === pid);
+  const todayStr = new Date().toDateString();
+  const accounts = (settings.upiAccounts || []).map((a) => {
+    const list = mine.filter((o) => o.upiAccountId === a.id);
+    return {
+      ...a,
+      ordersToday: list.filter((o) => new Date(o.createdAt).toDateString() === todayStr).length,
+      ordersTotal: list.length,
+      paidTotal: Math.round(list.filter((o) => o.status === 'PAID').reduce((sum, o) => sum + o.amount, 0) * 100) / 100,
+    };
+  });
+  res.json({ ok: true, primaryUpiId: settings.upiId, accounts });
+});
+
+// ---------- Telegram daily summary + bot commands ----------
+function summaryTextFor(pid, db) {
+  const mine = db.orders.filter((o) => (o.partnerId || 'master') === pid);
+  const paid = mine.filter((o) => o.status === 'PAID');
+  const total = paid.reduce((a, o) => a + o.amount, 0);
+  const startDay = new Date(); startDay.setHours(0, 0, 0, 0);
+  const todayPaid = paid.filter((o) => new Date(o.paidAt || o.createdAt) >= startDay);
+  return { pid, totalOrders: mine.length, paidOrders: paid.length, totalAmount: Math.round(total * 100) / 100, todayAmount: Math.round(todayPaid.reduce((a, o) => a + o.amount, 0) * 100) / 100, balance: merchantBalance(db, pid) };
+}
+
+app.post('/api/telegram/daily-summary', requireAuth, requireAdminPerm('logs'), (_req, res) => {
+  const db = readDb();
+  const master = summaryTextFor('master', db);
+  notifyTelegram(`📊 <b>XPAY Daily Summary (Master)</b>\nOrders: ${master.totalOrders} · Paid: ${master.paidOrders}\nAaj: ₹${master.todayAmount} · Total: ₹${master.totalAmount} · Balance: ₹${master.balance}`).catch(() => {});
+  let sent = 0;
+  for (const p of db.partners || []) {
+    if (!p.telegramChatId || !partnerIsActive(p)) continue;
+    const s = summaryTextFor(p.id, db);
+    notifyTelegram(`📊 <b>XPAY Daily Summary</b>\nAaj: ₹${s.todayAmount} · Total: ₹${s.totalAmount}\nPaid orders: ${s.paidOrders} · Balance: ₹${s.balance}`, p.telegramChatId).catch(() => {});
+    sent++;
+  }
+  res.json({ ok: true, master, merchantsNotified: sent });
+});
+
+app.post('/api/telegram/webhook', async (req, res) => {
+  // Telegram webhook: update aata hai {message:{chat:{id}, text}}
+  const secret = process.env.TELEGRAM_WEBHOOK_SECRET || '';
+  if (secret && req.headers['x-telegram-bot-api-secret-token'] !== secret) return res.status(401).json({ ok: false });
+  const msg = req.body?.message;
+  const chatId = msg?.chat?.id ? String(msg.chat.id) : null;
+  const text = String(msg?.text || '').trim().toLowerCase();
+  if (!chatId || !text.startsWith('/')) return res.json({ ok: true, ignored: true });
+  const db = readDb();
+  const masterChat = process.env.TELEGRAM_CHAT_ID || db.masterSettings?.telegramChatId || '';
+  const partner = (db.partners || []).find((p) => String(p.telegramChatId || '') === chatId);
+  const isMasterChat = String(masterChat) === chatId;
+  if (!isMasterChat && !partner) return res.json({ ok: true, ignored: 'unknown chat' });
+  const pid = isMasterChat ? 'master' : partner.id;
+  const s = summaryTextFor(pid, db);
+  let reply = '';
+  if (text.startsWith('/today')) reply = `📊 Aaj ka collection: ₹${s.todayAmount} (${s.paidOrders} paid orders)`;
+  else if (text.startsWith('/balance')) reply = `💰 Balance: ₹${s.balance}`;
+  else if (text.startsWith('/status')) reply = `Orders: ${s.totalOrders} · Paid: ${s.paidOrders} · Total volume: ₹${s.totalAmount}`;
+  else if (text.startsWith('/start') || text.startsWith('/help')) reply = 'XPAY Bot commands:\n/today — aaj ka collection\n/balance — ledger balance\n/status — order summary';
+  else reply = 'Unknown command. /help bhejo.';
+  notifyTelegram(reply, chatId).catch(() => {});
+  res.json({ ok: true, handled: true, command: text.split(' ')[0] });
+});
+
 // ---------- Sandbox simulate (sirf test; apne order ke liye) ----------
 app.post('/api/test/simulate-credit', requireAuth, async (req, res) => {
   const db = readDb();
@@ -1707,6 +1812,25 @@ app.listen(PORT, '0.0.0.0', () => {
   try { const _db = readDb(); if (_db.masterSettings?.orderExpiryMinutes) ORDER_EXPIRY_MINUTES = Number(_db.masterSettings.orderExpiryMinutes) || ORDER_EXPIRY_MINUTES; } catch {}
   setInterval(runAutoSettlements, 60000);
   setInterval(makeAutoBackup, 24 * 60 * 60 * 1000);
+  setInterval(() => {
+    try {
+      const now = new Date();
+      if (now.getHours() !== 21) return;
+      const db = readDb();
+      const dayKey = now.toDateString();
+      if (db.masterSettings?._lastDailySummary === dayKey) return;
+      db.masterSettings ||= {};
+      db.masterSettings._lastDailySummary = dayKey;
+      writeDb(db);
+      const m = summaryTextFor('master', db);
+      notifyTelegram(`📊 <b>XPAY Daily Summary</b>\nOrders: ${m.totalOrders} · Paid: ${m.paidOrders}\nAaj: ₹${m.todayAmount} · Total: ₹${m.totalAmount}`).catch(() => {});
+      for (const p of db.partners || []) {
+        if (!p.telegramChatId) continue;
+        const s = summaryTextFor(p.id, db);
+        notifyTelegram(`📊 <b>XPAY Daily Summary</b>\nAaj: ₹${s.todayAmount} · Paid orders: ${s.paidOrders} · Balance: ₹${s.balance}`, p.telegramChatId).catch(() => {});
+      }
+    } catch {}
+  }, 60000);
   setInterval(() => {
     try {
       const db = readDb();

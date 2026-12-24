@@ -171,6 +171,10 @@
         <label>Bank/PSP Provider (config)<input id="pspProvider" placeholder="jaise: HDFC PG / Razorpay (licensed)"></label>
         <label>PSP Account Ref<input id="pspRef"></label>
         <label>PSP Mode<select id="pspMode"><option value="disabled">Disabled</option><option value="test">Test</option><option value="live">Live (config only)</option></select></label>
+        <label>Welcome Text (pay page)<input id="setWelcome"></label>
+        <label>Footer Text (pay page)<input id="setFooterT"></label>
+        <label>Telegram Chat ID (master alerts)<input id="setTelegram"></label>
+        <label style="flex:2">🏦 Multiple UPI Accounts (JSON list — routing ke liye)<input id="setUpiAccounts" placeholder='[{"label":"HDFC","upiId":"shop@okhdfcbank","active":true}]'></label>
       </div>
       <button id="saveSettings" style="margin-top:14px">💾 Save Karo</button>
       <div id="setMsg" class="okmsg"></div>
@@ -431,15 +435,22 @@ async function loadSettings() {
   if ($('pspProvider')) $('pspProvider').value = j.settings.pspProvider || '';
   if ($('pspRef')) $('pspRef').value = j.settings.pspAccountRef || '';
   if ($('pspMode')) $('pspMode').value = j.settings.pspMode || 'disabled';
+  if ($('setWelcome')) $('setWelcome').value = j.settings.welcomeText || '';
+  if ($('setFooterT')) $('setFooterT').value = j.settings.footerText || '';
+  if ($('setTelegram')) $('setTelegram').value = j.settings.telegramChatId || '';
+  if ($('setUpiAccounts')) $('setUpiAccounts').value = (j.settings.upiAccounts || []).length ? JSON.stringify(j.settings.upiAccounts) : '';
 }
 $('saveSettings').onclick = async () => {
+  try { if ($('setUpiAccounts').value.trim()) JSON.parse($('setUpiAccounts').value); } catch(e) { $('setMsg').style.color = '#f87171'; $('setMsg').textContent = '❌ UPI accounts JSON galat hai — format dekho: [{"label":"HDFC","upiId":"shop@okhdfcbank","active":true}]'; return; }
   const r = await fetch('/api/settings', { method: 'PUT', headers: H(), body: JSON.stringify({
     upiId: $('setUpi').value.trim(), businessName: $('setBiz').value.trim(),
     merchantName: $('setMerchant').value.trim(), callbackUrl: $('setCallback').value.trim(),
     qrImage: currentQr, useUploadedQr: $('useQr').checked,
     dailyLimit: $('gDaily').value ? Number($('gDaily').value) : null, monthlyLimit: $('gMonthly').value ? Number($('gMonthly').value) : null,
     orderExpiryMinutes: Number($('gExpiry').value) || 5, pspProvider: $('pspProvider').value.trim(),
-    pspAccountRef: $('pspRef').value.trim(), pspMode: $('pspMode').value }) });
+    pspAccountRef: $('pspRef').value.trim(), pspMode: $('pspMode').value,
+    welcomeText: $('setWelcome').value.trim(), footerText: $('setFooterT').value.trim(), telegramChatId: $('setTelegram').value.trim(),
+    upiAccounts: (() => { try { return $('setUpiAccounts').value.trim() ? JSON.parse($('setUpiAccounts').value) : []; } catch(e) { return '__INVALID_JSON__'; } })() }) });
   const j = await r.json();
   $('setMsg').style.color = r.ok ? '#4ade80' : '#f87171';
   $('setMsg').textContent = r.ok ? '✅ Save ho gaya! Naye orders par nayi settings lagegi.' : ('❌ ' + (j.error || 'Fail'));
