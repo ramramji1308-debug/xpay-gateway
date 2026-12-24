@@ -1,0 +1,35 @@
+# Render Blueprint — ek click me FREE deploy (GitHub repo se)
+# https://dashboard.render.com/blueprint/new -> apna repo select karo -> Deploy
+services:
+  - type: web
+    name: famapp-gateway
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node src/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: API_KEY
+        generateValue: true
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        value: admin@famgateway.local
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: UPI_ID
+        value: yourname@fam
+      - key: MERCHANT_NAME
+        value: MyStore
+      - key: BUSINESS_NAME
+        value: My Business
+      - key: ORDER_EXPIRY_MINUTES
+        value: "10"
+      - key: EMAIL_POLL_SECONDS
+        value: "15"
+      - key: GMAIL_USER
+        value: ""
+      - key: GMAIL_APP_PASSWORD
+        value: ""
+      - key: FREEMODEL_API_KEYS
+        value: ""
