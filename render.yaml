@@ -2,7 +2,7 @@
 # https://dashboard.render.com/blueprint/new -> apna repo select karo -> Deploy
 services:
   - type: web
-    name: famapp-gateway
+    name: xpay-gateway
     runtime: node
     plan: free
     buildCommand: npm install
@@ -20,9 +20,9 @@ services:
       - key: UPI_ID
         value: yourname@fam
       - key: MERCHANT_NAME
-        value: MyStore
+        value: XPAY
       - key: BUSINESS_NAME
-        value: My Business
+        value: XPAY
       - key: ORDER_EXPIRY_MINUTES
         value: "10"
       - key: EMAIL_POLL_SECONDS

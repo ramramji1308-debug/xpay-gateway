@@ -13,8 +13,8 @@ Verify incoming payments automatically via **Gmail IMAP (Inbox + Spam)** or **An
 
 ## Why It's Smart & Unique
 
-- **Unique Session ID (`FAM_XXXXXXXX`) Per Payment:** Every checkout generates a dedicated `FAM_XXXXXXXX` session ID embedded in the UPI `tn` note, with automatic `5m` expiry.
-- **Anti-Mismatch Protection:** Matches by `FAM_XXXXXXXX` session ID first, with automatic unique-paise (`+.01`) fallback if two users pay the exact same amount concurrently.
+- **Unique Session ID (`XPAY_XXXXXXXX`) Per Payment:** Every checkout generates a dedicated `XPAY_XXXXXXXX` session ID embedded in the UPI `tn` note, with automatic `5m` expiry.
+- **Anti-Mismatch Protection:** Matches by `XPAY_XXXXXXXX` session ID first, with automatic unique-paise (`+.01`) fallback if two users pay the exact same amount concurrently.
 - **Checks BOTH `INBOX` & `[Gmail]/Spam`:** Polls **both** your Gmail `INBOX` and `[Gmail]/Spam` folders every few seconds — so even if payment alerts land in Spam, nothing is ever missed.
 - **Late Payment Recovery:** If someone accidentally pays on a recently expired session, it still recovers and marks it `PAID`.
 - **Dual Verification:**
@@ -92,7 +92,7 @@ Your gateway is now running at `http://localhost:3000` (or `https://example.com`
   "deviceId": "DEV_12345"
 }
 ```
-Returns `orderId` (`FAM_XXXXXXXX`), `amount`, `upiLink`, and `expiresAt`.
+Returns `orderId` (`XPAY_XXXXXXXX`), `amount`, `upiLink`, and `expiresAt`.
 
 ### 3. Check Payment Status
 `GET https://example.com/api/orders/:orderId`  
@@ -131,7 +131,7 @@ If this project helped you, feel free to send a chai/treat via UPI:
 curl -X POST https://your-domain.com/api/orders \
   -H "Content-Type: application/json" -H "x-api-key: YOUR_API_KEY" \
   -d '{"amount": 250, "merchantOrderId": "SHOP_1001", "callbackUrl": "https://your-shop.com/payment-callback"}'
-# Response: { order: { orderId: "FAM_XXXXXXXX", upiLink: "upi://pay?..." }, payUrl: "/pay/FAM_XXXXXXXX" }
+# Response: { order: { orderId: "XPAY_XXXXXXXX", upiLink: "upi://pay?..." }, payUrl: "/pay/XPAY_XXXXXXXX" }
 ```
 `merchantOrderId` = tumhare system ka order number (same id dobara bhejne par purana order hi return hoga).
 Customer ko `payUrl` par redirect karo — wahan QR, UPI button aur auto status dikhega (BharatPe jaisa hosted page).
@@ -139,7 +139,7 @@ Customer ko `payUrl` par redirect karo — wahan QR, UPI button aur auto status 
 ### 2. Payment confirm — callback (server-to-server)
 Payment milte hi gateway tumhare `callbackUrl` par POST karega:
 ```json
-{"event":"payment.paid","orderId":"FAM_XXXXXXXX","merchantOrderId":"SHOP_1001","status":"PAID","amount":250,"utr":"5123..."}
+{"event":"payment.paid","orderId":"XPAY_XXXXXXXX","merchantOrderId":"SHOP_1001","status":"PAID","amount":250,"utr":"5123..."}
 ```
 Header `x-gateway-signature: sha256=<HMAC>` aayega — secret = `WEBHOOK_SECRET` (blank ho to `API_KEY`).
 Node mein verify: `crypto.createHmac('sha256', SECRET).update(rawBody).digest('hex')` compare karo.

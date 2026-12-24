@@ -18,7 +18,7 @@ const app = express();
 const PORT = Number(process.env.SERVER_PORT) || Number(process.env.PORT) || 3000;
 const API_KEY = process.env.API_KEY || '';
 const UPI_ID = process.env.UPI_ID || 'yourname@fam';
-const MERCHANT_NAME = process.env.MERCHANT_NAME || 'FamStore';
+const MERCHANT_NAME = process.env.MERCHANT_NAME || 'XPAY';
 const BUSINESS_NAME = process.env.BUSINESS_NAME || MERCHANT_NAME;
 const ORDER_EXPIRY_MINUTES = Number(process.env.ORDER_EXPIRY_MINUTES) || 5;
 
@@ -245,7 +245,7 @@ app.post('/api/partners/:id/regenerate-key', requireMaster, (req, res) => {
 
 // Health check
 app.get('/health', (_req, res) => {
-  res.json({ ok: true, service: 'famapp-gateway', time: new Date().toISOString() });
+  res.json({ ok: true, service: 'xpay-gateway', time: new Date().toISOString() });
 });
 
 // 1. Create a payment order / session (5-min expiry, expires old PENDING for same deviceId)
@@ -295,7 +295,7 @@ app.post('/api/orders', requireApiKey, (req, res) => {
     }
   }
 
-  const orderId = `FAM_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const orderId = `XPAY_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
   const createdAtMs = Date.now();
   const expiresAt = new Date(createdAtMs + ORDER_EXPIRY_MINUTES * 60 * 1000).toISOString();
 
@@ -504,6 +504,6 @@ app.get('/api/transactions', requireAuth, (req, res) => {
 });
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`FamApp Gateway running on http://0.0.0.0:${PORT}`);
+  console.log(`XPAY Gateway running on http://0.0.0.0:${PORT}`);
   startEmailPoller({ expiryMinutes: ORDER_EXPIRY_MINUTES });
 });

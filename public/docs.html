@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>API Documentation — Payment Gateway</title>
+<title>XPAY API Documentation</title>
 <style>
   body{font-family:system-ui,sans-serif;max-width:860px;margin:24px auto;padding:0 16px;color:#0f172a;line-height:1.55}
   h1{font-size:24px} h2{margin-top:28px;border-bottom:1px solid #e2e8f0;padding-bottom:6px}
@@ -14,7 +14,7 @@
 </style>
 </head>
 <body>
-<h1>📖 API Documentation</h1>
+<h1>📖 XPAY API Documentation</h1>
 <p>Apni website ko is gateway se jodne ka pura tarika. Pehle local/server par <b>test</b> karo, phir live domain par lagao.</p>
 
 <h2>1. API Key kahan milegi?</h2>
@@ -26,7 +26,7 @@
   -H "x-api-key: YOUR_API_KEY" \
   -d '{"amount": 250, "merchantOrderId": "SHOP_1001",
        "callbackUrl": "https://your-shop.com/payment-callback"}'</pre>
-<p>Response: <code>{ order: { orderId: "FAM_XXXXXXXX", upiLink: "upi://pay?..." }, payUrl: "/pay/FAM_XXXXXXXX" }</code><br>
+<p>Response: <code>{ order: { orderId: "XPAY_XXXXXXXX", upiLink: "upi://pay?..." }, payUrl: "/pay/XPAY_XXXXXXXX" }</code><br>
 Customer ko <code>payUrl</code> par redirect karo — QR + UPI button + auto-confirm wala page khulega.</p>
 <table><tr><th>Field</th><th>Matlab</th></tr>
 <tr><td><code>amount</code></td><td>₹ amount (zaroori)</td></tr>
@@ -36,7 +36,7 @@ Customer ko <code>payUrl</code> par redirect karo — QR + UPI button + auto-con
 
 <h2>3. Payment confirm — callback verify karo</h2>
 <p>Payment milte hi tumhari website par POST aayega:</p>
-<pre>{"event":"payment.paid","orderId":"FAM_XXXXXXXX","merchantOrderId":"SHOP_1001",
+<pre>{"event":"payment.paid","orderId":"XPAY_XXXXXXXX","merchantOrderId":"SHOP_1001",
  "status":"PAID","amount":250,"utr":"512345678901","paidAt":"..."}</pre>
 <p>Header <code>x-gateway-signature: sha256=&lt;hmac&gt;</code> aayega. Secret = partner ki API key (ya server par <code>WEBHOOK_SECRET</code> set ho to wo). Verify karo:</p>
 <pre>// Node.js

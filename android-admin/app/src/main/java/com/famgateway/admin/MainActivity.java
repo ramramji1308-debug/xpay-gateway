@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText("FamGateway Admin");
+        title.setText("XPAY Admin");
         title.setTextSize(22);
         title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
         root.addView(title);
@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
         root.addView(btn);
 
         TextView tip = new TextView(this);
-        tip.setText("\nTip: URL badalne ke liye app ka data clear karo (Settings → Apps → FamGateway Admin → Clear storage), ya browser me seedha /admin kholo.");
+        tip.setText("\nTip: URL badalne ke liye app ka data clear karo (Settings → Apps → XPAY Admin → Clear storage), ya browser me seedha /admin kholo.");
         tip.setTextSize(13);
         root.addView(tip);
 

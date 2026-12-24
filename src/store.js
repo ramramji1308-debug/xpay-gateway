@@ -64,7 +64,7 @@ export function matchOrderForTransaction(db, transaction) {
   const rawUpper = (transaction.raw || '').toUpperCase();
 
   // Priority 1: Direct session/orderId match if UPI note (tn) appeared in notification/email
-  const idMatch = rawUpper.match(/FAM_[A-F0-9]{8}/);
+  const idMatch = rawUpper.match(/(?:FAM|XPAY)_[A-F0-9]{8}/);
   if (idMatch) {
     const directOrder = db.orders.find(
       (o) =>
