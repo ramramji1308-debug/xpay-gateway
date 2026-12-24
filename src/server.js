@@ -54,6 +54,24 @@ if (!process.env.ADMIN_PASSWORD) {
 }
 
 // ---- Accounts: master (env API_KEY / admin email) + partners (db, apni apiKey + apna UPI) ----
+const PERMISSION_KEYS = ['createOrder', 'qrUpload', 'settings', 'devices', 'refunds', 'settlementsView', 'tickets', 'apiKeys', 'twoFactor'];
+function normalizePermissions(input) {
+  const out = {};
+  for (const k of PERMISSION_KEYS) out[k] = !(input && input[k] === false);
+  return out;
+}
+function hasPermission(account, key) {
+  if (!account || account.role === 'master') return true;
+  const p = account.partner || (readDb().partners || []).find((x) => x.id === account.id);
+  return normalizePermissions(p?.permissions)[key] !== false;
+}
+function requirePermission(key) {
+  return (req, res, next) => {
+    if (!hasPermission(req.account, key)) return res.status(403).json({ ok: false, error: `Tumhare account par "${key}" permission band hai (super admin se khulwao)` });
+    return next();
+  };
+}
+
 function partnerIsActive(p) {
   if (!p) return false;
   if (p.status) return p.status === 'active';
@@ -160,6 +178,7 @@ function accountSettings(account, db) {
       fixedFee: Number(p.fixedFee) || 0,
       dailyLimit: p.dailyLimit ? Number(p.dailyLimit) : null,
       monthlyLimit: p.monthlyLimit ? Number(p.monthlyLimit) : null,
+      permissions: normalizePermissions(p.permissions),
     };
   }
   const m = db.masterSettings || {};
@@ -182,6 +201,7 @@ function accountSettings(account, db) {
     fixedFee: Number(m.fixedFee) || 0,
     dailyLimit: m.dailyLimit ? Number(m.dailyLimit) : null,
     monthlyLimit: m.monthlyLimit ? Number(m.monthlyLimit) : null,
+    permissions: normalizePermissions(null),
   };
 }
 
@@ -292,12 +312,15 @@ app.get('/api/settings', requireAuth, (req, res) => {
   res.json({ ok: true, settings: accountSettings(req.account, readDb()) });
 });
 
-app.put('/api/settings', requireAuth, (req, res) => {
+app.put('/api/settings', requireAuth, requirePermission('settings'), (req, res) => {
   const { upiId, merchantName, businessName, callbackUrl, qrImage, useUploadedQr, brandName, primaryColor, secondaryColor, logoImage, supportEmail, supportPhone, customDomain, allowedIps, commissionPercent, fixedFee, dailyLimit, monthlyLimit } = req.body || {};
   if (primaryColor !== undefined && !/^#[0-9a-fA-F]{6}$/.test(String(primaryColor))) return res.status(400).json({ ok: false, error: 'primaryColor sahi hex dalo (#4f46e5 jaise)' });
   if (secondaryColor !== undefined && !/^#[0-9a-fA-F]{6}$/.test(String(secondaryColor))) return res.status(400).json({ ok: false, error: 'secondaryColor sahi hex dalo' });
   if (logoImage !== undefined && logoImage !== null && !(/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(String(logoImage)) && String(logoImage).length < 900000)) {
     return res.status(400).json({ ok: false, error: 'Logo image sahi nahi hai (PNG/JPG, 500KB se kam)' });
+  }
+  if ((qrImage !== undefined && qrImage !== null) || (logoImage !== undefined && logoImage !== null)) {
+    if (!hasPermission(req.account, 'qrUpload')) return res.status(403).json({ ok: false, error: 'QR/Logo upload permission band hai (super admin se khulwao)' });
   }
   if (qrImage !== undefined && qrImage !== null) {
     const ok = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(String(qrImage)) && String(qrImage).length < 900000;
@@ -347,7 +370,7 @@ app.get('/api/partners', requireMaster, (_req, res) => {
 });
 
 app.post('/api/partners', requireMaster, (req, res) => {
-  const { name, email, password, upiId = '', merchantName = '', businessName = '', callbackUrl = '', commissionPercent = 0, fixedFee = 0, dailyLimit = null, monthlyLimit = null, brandName = '', primaryColor = '#4f46e5', secondaryColor = '#9333ea', allowedIps = '', status = 'active' } = req.body || {};
+  const { name, email, password, upiId = '', merchantName = '', businessName = '', callbackUrl = '', commissionPercent = 0, fixedFee = 0, dailyLimit = null, monthlyLimit = null, brandName = '', primaryColor = '#4f46e5', secondaryColor = '#9333ea', allowedIps = '', status = 'active', permissions = null } = req.body || {};
   if (!name || !email || !password) return res.status(400).json({ ok: false, error: 'name, email aur password chahiye' });
   const db = readDb();
   if ((db.partners || []).some((p) => p.email?.toLowerCase() === String(email).toLowerCase())) {
@@ -365,6 +388,7 @@ app.post('/api/partners', requireMaster, (req, res) => {
     dailyLimit: dailyLimit ? Number(dailyLimit) : null, monthlyLimit: monthlyLimit ? Number(monthlyLimit) : null,
     brandName: String(brandName || businessName || name), primaryColor: String(primaryColor || '#4f46e5'),
     secondaryColor: String(secondaryColor || '#9333ea'), allowedIps: String(allowedIps || ''),
+    permissions: normalizePermissions(permissions),
     status: ['pending', 'active', 'suspended'].includes(status) ? status : 'active',
     active: status !== 'suspended', createdAt: new Date().toISOString(),
   };
@@ -378,7 +402,7 @@ app.put('/api/partners/:id', requireMaster, (req, res) => {
   const db = readDb();
   const p = (db.partners || []).find((x) => x.id === req.params.id);
   if (!p) return res.status(404).json({ ok: false, error: 'Partner nahi mila' });
-  const { name, upiId, merchantName, businessName, callbackUrl, active, password, status, commissionPercent, fixedFee, dailyLimit, monthlyLimit, brandName, primaryColor, secondaryColor, allowedIps, apiSecret } = req.body || {};
+  const { name, upiId, merchantName, businessName, callbackUrl, active, password, status, commissionPercent, fixedFee, dailyLimit, monthlyLimit, brandName, primaryColor, secondaryColor, allowedIps, apiSecret, permissions } = req.body || {};
   if (name !== undefined) p.name = String(name);
   if (upiId !== undefined) p.upiId = String(upiId);
   if (merchantName !== undefined) p.merchantName = String(merchantName);
@@ -395,6 +419,7 @@ app.put('/api/partners/:id', requireMaster, (req, res) => {
   if (secondaryColor !== undefined) p.secondaryColor = String(secondaryColor);
   if (allowedIps !== undefined) p.allowedIps = String(allowedIps);
   if (apiSecret === 'regenerate') p.apiSecret = crypto.randomBytes(32).toString('hex');
+  if (permissions !== undefined) p.permissions = normalizePermissions(permissions);
   if (password) p.passwordHash = hashPassword(password);
   logAudit(db, req.account, 'MERCHANT_UPDATED', `${p.id} ${p.email}`);
   writeDb(db);
@@ -416,7 +441,7 @@ app.get('/health', (_req, res) => {
 });
 
 // 1. Create a payment order / session (5-min expiry, expires old PENDING for same deviceId)
-app.post('/api/orders', requireApiKey, (req, res) => {
+app.post('/api/orders', requireAuth, requirePermission('createOrder'), (req, res) => {
   const { amount, note = '', metadata = {}, uniquePaise = true, deviceId = null, merchantOrderId = null, callbackUrl = null } = req.body || {};
   const parsedAmount = Number(amount);
 
@@ -728,7 +753,7 @@ function accountTotpFields(account, db) {
   return { get: () => db.masterSettings, save: () => {} };
 }
 
-app.post('/api/auth/2fa/setup', requireAuth, (req, res) => {
+app.post('/api/auth/2fa/setup', requireAuth, requirePermission('twoFactor'), (req, res) => {
   const db = readDb();
   const fields = accountTotpFields(req.account, db);
   const secret = totpSecret();
@@ -739,7 +764,7 @@ app.post('/api/auth/2fa/setup', requireAuth, (req, res) => {
   res.json({ ok: true, secret, otpauthUrl: otpauthUrl(secret, req.account.email) });
 });
 
-app.post('/api/auth/2fa/enable', requireAuth, (req, res) => {
+app.post('/api/auth/2fa/enable', requireAuth, requirePermission('twoFactor'), (req, res) => {
   const db = readDb();
   const acc = accountTotpFields(req.account, db).get();
   const pending = acc.totpPendingSecret;
@@ -837,7 +862,7 @@ app.get('/api/balance', requireAuth, (req, res) => {
 });
 
 // ---------- Settlements ----------
-app.get('/api/settlements', requireAuth, (req, res) => {
+app.get('/api/settlements', requireAuth, requirePermission('settlementsView'), (req, res) => {
   res.json({ ok: true, settlements: scopedList(req, readDb().settlements || []).slice(0, 50) });
 });
 
@@ -877,7 +902,7 @@ app.get('/api/refunds', requireAuth, (req, res) => {
   res.json({ ok: true, refunds: scopedList(req, readDb().refunds || []).slice(0, 50) });
 });
 
-app.post('/api/refunds', requireAuth, (req, res) => {
+app.post('/api/refunds', requireAuth, requirePermission('refunds'), (req, res) => {
   const { orderId, amount, reason = '' } = req.body || {};
   const db = readDb();
   const order = db.orders.find((o) => o.orderId === orderId);
@@ -943,13 +968,16 @@ app.get('/api/api-keys', requireAuth, (req, res) => {
   const db = readDb();
   if (req.account.role === 'partner') {
     const p = db.partners.find((x) => x.id === req.account.id);
+    if (!hasPermission(req.account, 'apiKeys')) {
+      return res.json({ ok: true, apiKey: '••••••••', apiSecret: '••••••••', webhookSecretHint: 'API keys dekhne ki permission band hai (super admin se khulwao).' });
+    }
     return res.json({ ok: true, apiKey: p?.apiKey || null, apiSecret: p?.apiSecret || null, webhookSecretHint: 'Callback HMAC = apiSecret (ya server WEBHOOK_SECRET)' });
   }
   res.json({ ok: true, apiKey: API_KEY || null, apiSecret: process.env.WEBHOOK_SECRET ? '(server WEBHOOK_SECRET set hai)' : null, note: 'Master credentials .env / Render Environment me hain.' });
 });
 
 // ---------- Devices (Capture APK) ----------
-app.post('/api/devices/register', requireAuth, (req, res) => {
+app.post('/api/devices/register', requireAuth, requirePermission('devices'), (req, res) => {
   const db = readDb();
   const token = crypto.randomBytes(32).toString('hex');
   const device = {
@@ -1013,7 +1041,7 @@ app.get('/api/webhook-logs', requireAuth, (req, res) => {
 app.get('/api/tickets', requireAuth, (req, res) => {
   res.json({ ok: true, tickets: scopedList(req, readDb().tickets || []).slice(0, 50) });
 });
-app.post('/api/tickets', requireAuth, (req, res) => {
+app.post('/api/tickets', requireAuth, requirePermission('tickets'), (req, res) => {
   const { subject = '', message = '' } = req.body || {};
   if (!subject || !message) return res.status(400).json({ ok: false, error: 'subject aur message chahiye' });
   const db = readDb();

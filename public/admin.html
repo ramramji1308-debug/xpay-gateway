@@ -113,7 +113,8 @@
       <div class="row">
         <label style="flex:0 0 auto">Uploaded QR Image
           <div style="margin-top:6px"><img id="qrPreview" class="qrPreview hidden" alt="Uploaded QR"></div>
-          <input id="qrFile" type="file" accept="image/png,image/jpeg,image/webp" style="margin-top:8px">
+          <button type="button" class="sec" id="qrPickBtn" style="margin-top:8px">📷 Gallery se QR Photo Chuno</button>
+          <input id="qrFile" type="file" accept="image/png,image/jpeg,image/webp" style="display:none">
         </label>
         <label class="chk" style="flex:0 0 auto"><input id="useQr" type="checkbox"> Pay page par uploaded QR dikhao</label>
       </div>
@@ -139,6 +140,10 @@
         <label>Monthly Limit ₹<input id="pMonthly" type="number"></label>
         <label>Status<select id="pStatus"><option value="active">Active</option><option value="pending">Pending (approve baad me)</option><option value="suspended">Suspended</option></select></label>
       </div>
+      <div style="margin-top:12px"><b style="font-size:14px">🔐 Merchant Permissions</b>
+        <p class="sub">Jo band karoge wo option merchant panel me gayab + server par block ho jayega.</p>
+        <div class="row" id="createPerms"><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="createOrder" checked> Payment link / order banana</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="qrUpload" checked> QR + Logo upload</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="settings" checked> Apni settings badalna (UPI, callback)</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="devices" checked> Device register karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="refunds" checked> Refund request karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="settlementsView" checked> Settlement history dekhna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="tickets" checked> Support ticket</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="apiKeys" checked> API key/secret dekhna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="pPerm" value="twoFactor" checked> 2FA on/off karna</label></div>
+      </div>
       <div class="row">
         <label>Partner Name<input id="pName"></label>
         <label>Email (login)<input id="pEmail" type="email"></label>
@@ -148,6 +153,29 @@
       </div>
       <div id="newPartnerKey" style="margin-top:10px"></div>
       <div style="overflow-x:auto;margin-top:12px"><table><thead><tr><th>Name</th><th>Email</th><th>UPI</th><th>Commission</th><th>API Key</th><th>Status</th><th>Action</th></tr></thead><tbody id="partnerRows"></tbody></table></div>
+    </div>
+
+    <div class="card hidden" id="editMerchantCard">
+      <h3>✏️ Merchant Edit — <span id="editTitle"></span></h3>
+      <p class="sub">Yahan se sab control: UPI, commission, limits, status aur permissions.</p>
+      <div class="row">
+        <label>Business Name<input id="eName"></label>
+        <label>UPI ID<input id="eUpi"></label>
+        <label>Commission %<input id="eComm" type="number" step="0.1"></label>
+        <label>Fixed Fee ₹<input id="eFee" type="number" step="0.01"></label>
+        <label>Daily Limit ₹<input id="eDaily" type="number"></label>
+        <label>Monthly Limit ₹<input id="eMonthly" type="number"></label>
+        <label>Status<select id="eStatus"><option value="active">Active</option><option value="pending">Pending</option><option value="suspended">Suspended</option></select></label>
+        <label>Callback URL<input id="eCallback"></label>
+      </div>
+      <div style="margin-top:12px"><b style="font-size:14px">🔐 Permissions</b>
+        <div class="row" id="editPerms" style="margin-top:8px"><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="createOrder" checked> Payment link / order banana</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="qrUpload" checked> QR + Logo upload</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="settings" checked> Apni settings badalna (UPI, callback)</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="devices" checked> Device register karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="refunds" checked> Refund request karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="settlementsView" checked> Settlement history dekhna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="tickets" checked> Support ticket</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="apiKeys" checked> API key/secret dekhna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="twoFactor" checked> 2FA on/off karna</label></div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button id="saveEditPartner">💾 Save Karo</button>
+        <button class="sec" id="cancelEditPartner">Cancel</button>
+        <span id="editMsg" class="okmsg"></span>
+      </div>
     </div>
 
     <div class="card" id="financeCard">
@@ -228,6 +256,7 @@ $('logoutBtn').onclick = () => {
 };
 
 // ---- QR upload + decode (UPI ID auto bharne ke liye) ----
+$('qrPickBtn').onclick = () => $('qrFile').click();
 $('qrFile').onchange = () => {
   const f = $('qrFile').files[0]; if (!f) return;
   if (f.size > 600 * 1024) { $('qrDecodeMsg').style.color = '#f87171'; $('qrDecodeMsg').textContent = '❌ Image 600KB se badi hai, chhoti image lo.'; return; }
@@ -284,9 +313,11 @@ $('saveSettings').onclick = async () => {
   $('setMsg').textContent = r.ok ? '✅ Save ho gaya! Naye orders par nayi settings lagegi.' : ('❌ ' + (j.error || 'Fail'));
 };
 
+let lastPartners = [];
 async function loadPartners() {
   const j = await (await fetch('/api/partners', { headers: H() })).json();
   if (!j.ok) return;
+  lastPartners = j.partners || [];
   const cur = $('partnerFilter').value;
   $('partnerFilter').innerHTML = '<option value="">Sab Partners (Master)</option>' +
     j.partners.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
@@ -296,18 +327,50 @@ async function loadPartners() {
     <td>${p.commissionPercent || 0}% + ₹${p.fixedFee || 0}</td>
     <td><code>${esc(p.apiKey.slice(0,8))}…</code></td><td>${p.status === 'pending' ? '🟡 Pending' : (p.status === 'suspended' || p.active === false ? '🔴 Band' : '🟢 Chalu')}</td>
     <td><button class="sec" style="padding:6px 10px;font-size:12px" onclick="regen('${p.id}')">Nayi API Key</button>
-    <button class="sec" style="padding:6px 10px;font-size:12px" onclick="togglePartner('${p.id}', ${p.active === false})">${p.active === false ? 'Chalu Karo' : 'Band Karo'}</button></td></tr>`).join('');
+    <button class="sec" style="padding:6px 10px;font-size:12px" onclick="togglePartner('${p.id}', ${p.active === false})">${p.active === false ? 'Chalu Karo' : 'Band Karo'}</button>
+    <button class="sec" style="padding:6px 10px;font-size:12px" onclick="editPartner('${p.id}')">✏️ Edit</button></td></tr>`).join('');
 }
 window.regen = async id => { const j = await (await fetch(`/api/partners/${id}/regenerate-key`, { method: 'POST', headers: H(), body: '{}' })).json();
   alert('Nayi API Key (partner ko bhejo):\n' + j.apiKey); loadPartners(); };
 window.togglePartner = async (id, activate) => { await fetch(`/api/partners/${id}`, { method: 'PUT', headers: H(), body: JSON.stringify({ active: activate }) }); loadPartners(); loadData(); };
+let editingPartnerId = null;
+window.editPartner = id => {
+  const p = lastPartners.find(x => x.id === id); if (!p) return;
+  editingPartnerId = id;
+  $('editTitle').textContent = p.name + ' (' + p.email + ')';
+  $('eName').value = p.name || ''; $('eUpi').value = p.upiId || '';
+  $('eComm').value = p.commissionPercent || 0; $('eFee').value = p.fixedFee || 0;
+  $('eDaily').value = p.dailyLimit || ''; $('eMonthly').value = p.monthlyLimit || '';
+  $('eStatus').value = p.status || (p.active === false ? 'suspended' : 'active');
+  $('eCallback').value = p.callbackUrl || '';
+  document.querySelectorAll('.ePerm').forEach(c => { c.checked = !(p.permissions && p.permissions[c.value] === false); });
+  $('editMsg').textContent = '';
+  $('editMerchantCard').classList.remove('hidden');
+  $('editMerchantCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+$('cancelEditPartner').onclick = () => { $('editMerchantCard').classList.add('hidden'); editingPartnerId = null; };
+$('saveEditPartner').onclick = async () => {
+  if (!editingPartnerId) return;
+  const permissions = {};
+  document.querySelectorAll('.ePerm').forEach(c => { permissions[c.value] = c.checked; });
+  const r = await fetch('/api/partners/' + editingPartnerId, { method: 'PUT', headers: H(), body: JSON.stringify({
+    name: $('eName').value.trim(), upiId: $('eUpi').value.trim(), commissionPercent: Number($('eComm').value) || 0,
+    fixedFee: Number($('eFee').value) || 0, dailyLimit: $('eDaily').value ? Number($('eDaily').value) : null,
+    monthlyLimit: $('eMonthly').value ? Number($('eMonthly').value) : null, status: $('eStatus').value,
+    callbackUrl: $('eCallback').value.trim(), permissions }) });
+  const j = await r.json();
+  $('editMsg').style.color = r.ok ? '#4ade80' : '#f87171';
+  $('editMsg').textContent = r.ok ? '✅ Save ho gaya — merchant par turant laagu.' : '❌ ' + (j.error || 'Fail');
+  if (r.ok) { loadPartners(); loadData(); }
+};
 
 $('createPartner').onclick = async () => {
   const r = await fetch('/api/partners', { method: 'POST', headers: H(), body: JSON.stringify({
     name: $('pName').value.trim(), email: $('pEmail').value.trim(), password: $('pPass').value,
     upiId: $('pUpi').value.trim(), commissionPercent: Number($('pComm').value) || 0, fixedFee: Number($('pFee').value) || 0,
     dailyLimit: $('pDaily').value ? Number($('pDaily').value) : null, monthlyLimit: $('pMonthly').value ? Number($('pMonthly').value) : null,
-    status: $('pStatus').value }) });
+    status: $('pStatus').value,
+    permissions: Object.fromEntries([...document.querySelectorAll('.pPerm')].map(c => [c.value, c.checked])) }) });
   const j = await r.json();
   if (!r.ok) { alert(j.error || 'Fail'); return; }
   $('newPartnerKey').innerHTML = '✅ Partner ban gaya. Uski <b>API Key</b> copy kar lo (dobara nahi dikhegi):<br><code>' + esc(j.partner.apiKey) + '</code>';

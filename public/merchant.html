@@ -74,7 +74,7 @@
       <div class="stat"><span>Pending</span><b id="sPending">—</b></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="payCard">
       <h3>💳 Naya Payment Link Banao</h3>
       <div class="row">
         <label>Amount (₹)<input id="amt" type="number" min="1" value="100"></label>
@@ -84,13 +84,13 @@
       <div id="payResult" style="margin-top:12px"></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="txCard">
       <h3>🧾 Meri Transactions</h3>
       <button class="sec" id="exportCsv" style="margin-bottom:10px">⬇ CSV Download</button>
       <div style="overflow-x:auto"><table><thead><tr><th>Order</th><th>Amount</th><th>Status</th><th>UTR/Txn</th><th>Time</th></tr></thead><tbody id="orders"></tbody></table></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="apiCard">
       <h3>🔑 API Keys &amp; Webhook</h3>
       <p class="sub">API Secret callback signature ke liye hai. Keys sirf tumhe dikhengi.</p>
       <div id="apiKeys"></div>
@@ -110,12 +110,12 @@
       <div id="totpMsg" class="okmsg"></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="devicesCard">
       <h3>📱 Mere Devices (Capture APK)</h3>
       <div id="devices"><p class="sub">Loading…</p></div>
     </div>
 
-    <div class="card">
+    <div class="card" id="ticketsCard">
       <h3>🎫 Support Ticket</h3>
       <div class="row">
         <label>Subject<input id="tSubject"></label>
@@ -148,6 +148,12 @@ async function enter() {
     document.documentElement.style.setProperty('--p2', st.secondaryColor || '#9333ea');
     if (st.callbackUrl) $('setCallback').value = st.callbackUrl;
     if (st.allowedIps) $('setIps').value = st.allowedIps;
+    const perms = st.permissions || {};
+    const hide = (id, key) => { if (perms[key] === false) $(id).classList.add('hidden'); };
+    hide('payCard', 'createOrder');
+    hide('apiCard', 'settings');
+    hide('devicesCard', 'devices');
+    hide('ticketsCard', 'tickets');
   }
   await loadAll();
 }
