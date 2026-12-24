@@ -78,6 +78,8 @@
       <a href="#disputesCard">⚖️ Disputes</a>
       <a href="#reconCard">🏦 Reconciliation</a>
       <a href="#logsCard">📜 Logs</a>
+      <a href="#alertsCard">🚨 Security Alerts</a>
+      <a href="#complaintsCard">💬 Complaints</a>
       <a href="/docs">📖 API Docs</a>
       <a href="/merchant">🏪 Merchant Panel</a>
     </nav>
@@ -283,6 +285,27 @@
       </div>
     </div>
 
+    <div class="card" id="alertsCard">
+      <h3>🚨 Security &amp; Suspicious Alerts</h3>
+      <p class="sub">Badi payment, ek sender se tez-tez payments, duplicate UTR burst, bina-order bada credit — aisi cheezein yahan flag hoti hain aur Telegram par bhi alert jata hai.</p>
+      <div id="alertsList"><p class="sub">Loading…</p></div>
+      <div style="margin-top:16px;border-top:1px solid rgba(148,163,184,.25);padding-top:14px">
+        <b>💾 Backup &amp; Recovery</b>
+        <p class="sub">Roz auto-backup banta hai (7 copies rakhe jata hain, VPS par <code>data/backups</code>). Neeche se manual backup download ya purana backup restore kar sakte ho. Restore se pehle current backup download kar lena.</p>
+        <button id="backupDownloadBtn">⬇ Backup Download Karo</button>
+        <label style="margin-top:10px">Restore file chuno (JSON)<input id="backupFile" type="file" accept=".json,application/json"></label>
+        <button class="danger" id="backupRestoreBtn" style="margin-top:8px">Restore Karo (dhyaan se!)</button>
+        <div id="backupMsg" class="okmsg"></div>
+        <div id="backupList" class="sub" style="margin-top:8px"></div>
+      </div>
+    </div>
+
+    <div class="card" id="complaintsCard">
+      <h3>💬 Customer Complaints</h3>
+      <p class="sub">Customer ne invoice/pay page se complaint bheji ho to yahan dikhegi — Reply dabao, jawab customer ko track page par dikhega.</p>
+      <div id="complaintsList"><p class="sub">Loading…</p></div>
+    </div>
+
     <div class="card hidden" id="adminUsersCard">
       <h3>👥 Admin Users &amp; Roles</h3>
       <p class="sub">Sub-admin banao — Viewer (sirf logs), Support (tickets/disputes), Finance (settlements/refunds/reconciliation). Master sab kuch karta hai.</p>
@@ -322,6 +345,7 @@ function showUserBar() {
 }
 
 async function enter() {
+  try { const rr = await fetch('/api/auth/refresh', { method: 'POST', headers: H(), body: '{}' }); const jj = await rr.json(); if (jj.ok && jj.token) { token = jj.token; apiKey = ''; } } catch(e) {}
   showUserBar();
   $('app').classList.remove('hidden');
   await loadSettings();
@@ -537,6 +561,12 @@ async function loadDisputesReconLogs() {
     if (al.ok) { const j = await al.json(); $('apiLogsList').innerHTML = (j.logs || []).slice(0, 8).map(x => `${esc(x.method)} ${esc(x.path)} → ${x.status}`).join('<br>') || 'Koi log nahi'; }
     if (wl.ok) { const j = await wl.json(); $('whLogsList').innerHTML = (j.logs || []).slice(0, 8).map(x => `${esc(x.orderId)} · ${x.delivered ? '✅' : '❌'} (${x.attempts} try)`).join('<br>') || 'Koi webhook log nahi'; }
     if (au.ok) { const j = await au.json(); $('auditLogsList').innerHTML = (j.logs || []).slice(0, 8).map(x => `${esc(x.action)} · ${esc(x.actor)}`).join('<br>') || 'Koi audit log nahi'; }
+    const al2 = await fetch('/api/alerts' + q, { headers: H() });
+    if (al2.ok) { const j = await al2.json(); $('alertsList').innerHTML = (j.alerts || []).map(x => `${x.read ? '⚪' : '🔴'} <b>${esc(x.type)}</b> · ${esc(x.ref || '')} · ${esc(x.detail)} <span style="color:#94a3b8">${esc((x.at||'').slice(0,19).replace('T',' '))}</span> ${x.read ? '' : `<button class="sec" style="padding:3px 8px;font-size:11px" onclick="alertRead('${x.id}')">Seen Karo</button>`}`).join('<br>') || 'Koi alert nahi — system shaant hai ✅'; }
+    const cp = await fetch('/api/complaints' + q, { headers: H() });
+    if (cp.ok) { const j = await cp.json(); $('complaintsList').innerHTML = (j.complaints || []).map(x => `${esc(x.id)} · Order <b>${esc(x.orderId)}</b> · ${esc(x.issueType)} · <b>${esc(x.status)}</b><br><span style="color:#a5b4cf">${esc(x.message)}${x.contact ? ' · 📞 ' + esc(x.contact) : ''}</span> ${x.reply ? '<br>↩ ' + esc(x.reply) : ''} <button class="sec" style="padding:4px 9px;font-size:12px" onclick="complaintReply('${x.id}')">Reply</button>`).join('<hr style="border-color:rgba(148,163,184,.2)">') || 'Koi complaint nahi'; }
+    const bk = await fetch('/api/backup/list', { headers: H() });
+    if (bk.ok) { const j = await bk.json(); $('backupList').textContent = j.backups?.length ? ('Auto backups: ' + j.backups.join(', ')) : 'Abhi koi auto backup nahi bana (roz banta hai).'; }
   } catch(e) {}
 }
 window.disputeAct = async (id, status) => { const resolution = status === 'RESOLVED' ? (prompt('Resolution likho:') || '') : ''; await fetch('/api/disputes/' + id, { method: 'PUT', headers: H(), body: JSON.stringify({ status, resolution }) }); loadData(); };
@@ -589,6 +619,25 @@ async function loadData() {
   const t = await tR.json();
   $('txs').innerHTML = t.transactions.map(x => `<tr><td>₹${x.amount}</td><td>${esc(x.sender || '—')}</td><td>${esc(x.source || x.sourceApp || '—')}</td><td>${esc(x.utr || '—')}</td><td>${esc(x.matchedOrderId || '—')}</td></tr>`).join('') || '<tr><td colspan="5">Koi credit nahi abhi</td></tr>';
 }
+
+window.alertRead = async id => { await fetch('/api/alerts/' + id + '/read', { method: 'PUT', headers: H(), body: '{}' }); loadData(); };
+window.complaintReply = async id => { const r = prompt('Customer ko reply likho:'); if (!r) return; await fetch('/api/complaints/' + id, { method: 'PUT', headers: H(), body: JSON.stringify({ reply: r }) }); loadData(); };
+$('backupDownloadBtn').onclick = async () => {
+  const r = await fetch('/api/backup/download', { headers: H() });
+  if (!r.ok) { $('backupMsg').textContent = '❌ Backup nahi ban paya (master login chahiye)'; return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = 'xpay-backup.json'; a.click();
+  $('backupMsg').textContent = '✅ Backup download ho gaya — sambhal ke rakho.';
+};
+$('backupRestoreBtn').onclick = async () => {
+  const f = $('backupFile').files[0];
+  if (!f) { $('backupMsg').textContent = '❌ Pehle backup file chuno'; return; }
+  if (!confirm('Sach me restore karna hai? Current data is backup se replace ho jayega.')) return;
+  let backup; try { backup = JSON.parse(await f.text()); } catch(e) { $('backupMsg').textContent = '❌ File sahi JSON nahi hai'; return; }
+  const r = await fetch('/api/backup/restore', { method: 'POST', headers: H(), body: JSON.stringify({ backup }) });
+  const j = await r.json();
+  $('backupMsg').textContent = r.ok ? '✅ Restore ho gaya! Page refresh karo.' : '❌ ' + (j.error || 'Fail');
+  if (r.ok) setTimeout(() => location.reload(), 1200);
+};
 
 // ---- chart (canvas, real data) ----
 async function drawChart() {

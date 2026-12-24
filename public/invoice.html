@@ -40,6 +40,26 @@
   </table>
   <p style="color:#64748b;font-size:13px">Ye invoice XPAY gateway dwara banaya gaya payment record hai. Asli bank/PSP confirmation alag se verified hoti hai.</p>
   <button onclick="window.print()">🖨 Print / PDF Save Karo</button>
+  <div style="border-top:2px solid #e2e8f0;margin-top:26px;padding-top:18px">
+    <b style="font-size:17px">💬 Payment me dikkat hai?</b>
+    <div style="color:#64748b;font-size:13px;margin:4px 0 10px">Complaint bhejo — reference code milega, usi se status/reply dekh sakte ho.</div>
+    <input id="cName" placeholder="Tumhara naam" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:9px;margin-bottom:8px">
+    <input id="cContact" placeholder="Phone / Email" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:9px;margin-bottom:8px">
+    <select id="cType" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:9px;margin-bottom:8px">
+      <option value="payment_not_received">Payment paisa kata, order PAID nahi hua</option>
+      <option value="utr_verification">UTR verification chahiye</option>
+      <option value="refund_status">Refund status jaanna hai</option>
+      <option value="other">Aur kuch</option>
+    </select>
+    <textarea id="cMsg" rows="3" placeholder="Detail likho (UTR number bhi likh sakte ho)…" style="width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:9px"></textarea>
+    <button id="cSend" style="margin-top:10px">Complaint Bhejo</button>
+    <div id="cResult" style="margin-top:10px;font-size:14px"></div>
+    <div style="margin-top:14px">
+      <input id="trackId" placeholder="Reference code (CMP_…) dalo" style="width:65%;padding:10px;border:1px solid #cbd5e1;border-radius:9px">
+      <button id="trackBtn" style="background:#0f172a">Status Dekho</button>
+      <div id="trackResult" style="margin-top:8px;font-size:14px;color:#334155"></div>
+    </div>
+  </div>
 </div>
 <script>
 const orderId = location.pathname.split('/').pop();
@@ -59,6 +79,18 @@ const $ = id => document.getElementById(id);
   $('utr').textContent = o.utr || '—';
   $('created').textContent = o.createdAt ? new Date(o.createdAt).toLocaleString('en-IN') : '—';
   $('paidAt').textContent = o.paidAt ? new Date(o.paidAt).toLocaleString('en-IN') : '—';
+  $('cSend').onclick = async () => {
+    const r = await fetch('/api/complaints', { method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ orderId, name: $('cName').value, contact: $('cContact').value, issueType: $('cType').value, message: $('cMsg').value }) });
+    const j = await r.json();
+    $('cResult').innerHTML = r.ok ? '✅ Complaint bheji! Reference code: <b>' + j.complaintId + '</b> — ise sambhal ke rakho, neeche status dekh sakte ho.' : '❌ ' + (j.error || 'Fail ho gaya');
+  };
+  $('trackBtn').onclick = async () => {
+    const id = $('trackId').value.trim(); if (!id) return;
+    const r = await fetch('/api/complaints/track/' + encodeURIComponent(id));
+    const j = await r.json();
+    $('trackResult').innerHTML = r.ok ? ('Status: <b>' + j.status + '</b>' + (j.reply ? '<br>Reply: ' + j.reply : '<br>Abhi reply nahi aaya — admin jald dekhega.')) : '❌ ' + (j.error || 'Nahi mila');
+  };
 })();
 </script>
 </body>

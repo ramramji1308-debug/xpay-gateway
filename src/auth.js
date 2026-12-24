@@ -20,11 +20,11 @@ function tokenSecret() {
   return process.env.AUTH_SECRET || process.env.WEBHOOK_SECRET || process.env.API_KEY || 'changeme-insecure-dev-secret';
 }
 
-/** Token format: base64url(payload).hmacHex — valid 7 days. */
+/** Token format: base64url(payload).hmacHex — valid 24 hours (refresh se slide hota hai). */
 export function makeToken({ sub, role, email }) {
   const payload = Buffer.from(JSON.stringify({
     sub, role, email,
-    exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+    exp: Date.now() + 24 * 60 * 60 * 1000,
   })).toString('base64url');
   const sig = crypto.createHmac('sha256', tokenSecret()).update(payload).digest('hex');
   return `${payload}.${sig}`;

@@ -208,6 +208,8 @@
         <button id="dpCreate">Dispute Banao</button>
       </div>
       <div id="dpList" style="margin-top:10px"></div>
+      <h3 style="margin-top:18px">💬 Customer Complaints (mere orders ki)</h3>
+      <div id="complaintsList"><p class="sub">Loading…</p></div>
     </div>
 
     <button class="sec" id="logoutBtn">Logout</button>
@@ -223,6 +225,7 @@ const H = () => token ? { 'Authorization': 'Bearer ' + token, 'Content-Type': 'a
 function msg(t, ok = true) { const el = $('loginMsg'); el.style.color = ok ? '#4ade80' : '#f87171'; el.textContent = t; }
 
 async function enter() {
+  try { const rr = await fetch('/api/auth/refresh', { method: 'POST', headers: H(), body: '{}' }); const jj = await rr.json(); if (jj.ok && jj.token) { token = jj.token; apiKey = ''; } } catch(e) {}
   $('loginCard').classList.add('hidden');
   $('app').classList.remove('hidden');
   const me = await (await fetch('/api/auth/me', { headers: H() })).json();
@@ -322,6 +325,11 @@ async function loadSettlements() {
 $('fApply').onclick = () => loadAll();
 $('fClear').onclick = () => { ['fSearch','fFrom','fTo','fMin','fMax'].forEach(id => $(id).value = ''); $('fStatus').value = ''; loadAll(); };
 
+async function loadComplaints() {
+  const r = await fetch('/api/complaints', { headers: H() }); if (!r.ok) return;
+  const j = await r.json();
+  $('complaintsList').innerHTML = (j.complaints || []).map(x => `${esc(x.id)} · Order ${esc(x.orderId)} · ${esc(x.issueType)} · <b>${esc(x.status)}</b><br><span style="color:#a5b4cf">${esc(x.message)}</span>${x.reply ? '<br>↩ ' + esc(x.reply) : ''}`).join('<br>') || '<span class="sub">Koi complaint nahi.</span>';
+}
 async function loadAll() {
   const [bal, stats, orders, devs, tickets] = await Promise.all([
     fetch('/api/balance', { headers: H() }), fetch('/api/stats', { headers: H() }),
@@ -340,7 +348,7 @@ async function loadAll() {
     $('devices').innerHTML = d.devices.length ? d.devices.map(x => `<div>📱 ${esc(x.name)} — ${x.revoked ? '🔴 Revoked' : '🟢 Active'} · SMS ${x.smsProcessed} · Notif ${x.notificationsProcessed} · Email ${x.emailsProcessed} · Last sync ${esc(x.lastSyncAt || 'kabhi nahi')}</div>`).join('') : '<p class="sub">Koi device register nahi. Capture APK me Register Device dabao.</p>'; }
   if (tickets.ok) { const t = await tickets.json();
     $('tickets').innerHTML = t.tickets.map(x => `<div>🎫 <b>${esc(x.subject)}</b> [${esc(x.status)}]<br><span style="color:#a5b4cf">${esc(x.message)}${x.reply ? '<br>↩ Reply: ' + esc(x.reply) : ''}</span></div>`).join(''); }
-  loadEmailAccounts(); loadLogs(); loadDisputes();
+  loadEmailAccounts(); loadLogs(); loadDisputes(); loadComplaints();
   const keysR = await fetch('/api/api-keys', { headers: H() });
   if (keysR.ok) { const k = await keysR.json();
     $('apiKeys').innerHTML = `<div>API Key: <code>${esc(k.apiKey || '—')}</code></div><div style="margin-top:6px">API Secret: <code>${esc(k.apiSecret || '—')}</code></div><p class="sub" style="margin-top:6px">${esc(k.webhookSecretHint || k.note || '')}</p>`; }

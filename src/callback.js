@@ -10,6 +10,26 @@ export function signPayload(rawBody, secret) {
   return 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
 }
 
+/** Generic signed event (refund.approved, settlement.settled, …) merchant callbackUrl par. */
+export async function fireEventCallback({ url, payload, secret }) {
+  if (!url) return { delivered: false, attempts: 0, reason: 'no-callback-url' };
+  const rawBody = JSON.stringify(payload);
+  const signature = signPayload(rawBody, secret || process.env.WEBHOOK_SECRET || process.env.API_KEY || '');
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-gateway-event': payload.event, 'x-gateway-signature': signature },
+        body: rawBody,
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.ok) return { delivered: true, attempts: attempt };
+    } catch {}
+    if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 1500));
+  }
+  return { delivered: false, attempts: 3 };
+}
+
 export async function firePaymentCallback(order, transaction, secret) {
   const url = order?.callbackUrl;
   if (!url || order.status !== 'PAID') return { delivered: false, reason: 'no-callback-url-or-not-paid' };

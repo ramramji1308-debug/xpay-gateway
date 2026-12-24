@@ -23,6 +23,8 @@ const DEFAULT_DB = {
   loginHistory: [],
   disputes: [],
   adminUsers: [],
+  alerts: [],
+  complaints: [],
 };
 
 function ensureDb() {
@@ -56,6 +58,8 @@ export function readDb() {
     db.loginHistory ||= [];
     db.disputes ||= [];
     db.adminUsers ||= [];
+    db.alerts ||= [];
+    db.complaints ||= [];
     return db;
   } catch {
     return { ...DEFAULT_DB };

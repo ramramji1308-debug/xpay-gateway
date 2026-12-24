@@ -5,9 +5,10 @@ import express from 'express';
 import QRCode from 'qrcode';
 import { parseCreditMessage } from './parser.js';
 import { parseWithAI } from './aiParser.js';
-import { firePaymentCallback } from './callback.js';
+import { firePaymentCallback, fireEventCallback } from './callback.js';
+import fs from 'node:fs';
 import { hashPassword, verifyPassword, makeToken, verifyToken, totpSecret, verifyTotp, otpauthUrl } from './auth.js';
-import { notifyPaymentPaid, notifyTelegram } from './notify.js';
+import { notifyPaymentPaid, notifyTelegram, notifySimple, sendEmail, sendSms } from './notify.js';
 import { expireOldOrders, matchOrderForTransaction, readDb, writeDb } from './store.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +54,22 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 if (!process.env.ADMIN_PASSWORD) {
   console.warn('WARNING: ADMIN_PASSWORD set nahi hai — default "admin123" chalega. Production se pehle .env me ADMIN_PASSWORD + AUTH_SECRET badlo!');
 }
+
+// Global rate limiting (per IP): /api 600/min, login 20/min
+const globalBuckets = new Map();
+app.use((req, res, next) => {
+  if (!req.path.startsWith('/api/')) return next();
+  const isLogin = req.path.includes('/auth/login');
+  const key = (isLogin ? 'login:' : 'api:') + clientIpOf(req);
+  const now = Date.now();
+  const arr = (globalBuckets.get(key) || []).filter((t) => now - t < 60000);
+  const limit = isLogin ? 20 : 600;
+  if (arr.length >= limit) return res.status(429).json({ ok: false, error: 'Too many requests — thodi der baad try karo' });
+  arr.push(now);
+  globalBuckets.set(key, arr);
+  return next();
+});
+function clientIpOf(req) { return String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim(); }
 
 // ---- Accounts: master (env API_KEY / admin email) + partners (db, apni apiKey + apna UPI) ----
 const PERMISSION_KEYS = ['createOrder', 'qrUpload', 'settings', 'devices', 'refunds', 'settlementsView', 'tickets', 'apiKeys', 'twoFactor', 'disputes'];
@@ -265,6 +282,23 @@ function merchantBalance(db, pid) {
   return Math.round((db.ledger || []).filter((e) => (e.partnerId || 'master') === pid).reduce((s, e) => s + e.amount, 0) * 100) / 100;
 }
 
+function addAlert(db, { type, partnerId, ref, detail }) {
+  db.alerts ||= [];
+  db.alerts.unshift({
+    id: `ALR_${crypto.randomBytes(4).toString('hex').toUpperCase()}`, type,
+    partnerId: partnerId || null, ref: ref || null, detail: String(detail).slice(0, 300),
+    read: false, at: new Date().toISOString(),
+  });
+  if (db.alerts.length > 500) db.alerts = db.alerts.slice(0, 500);
+  notifySimple('🚨 <b>XPAY Suspicious Alert</b>', [`Type: ${type}`, ref ? `Ref: ${ref}` : null, String(detail).slice(0, 200)]).catch(() => {});
+}
+
+function flagSuspicious(db, order, reason) {
+  order.suspicious = true;
+  order.suspiciousReasons = [...new Set([...(order.suspiciousReasons || []), reason])];
+  addAlert(db, { type: 'SUSPICIOUS_ORDER', partnerId: order.partnerId || 'master', ref: order.orderId, detail: `${reason} · ₹${order.amount}` });
+}
+
 function scopedList(req, list, pidField = 'partnerId') {
   const pid = scopedPartnerId(req);
   return pid ? list.filter((x) => (x[pidField] || 'master') === pid) : list;
@@ -311,6 +345,14 @@ app.post('/api/auth/login', (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
   if (!email || !password) return res.status(400).json({ ok: false, error: 'email aur password chahiye' });
+  { // lockout: pichhle 15 min me 5 galat login = 15 min tak band
+    const dbL = readDb();
+    const since = Date.now() - 15 * 60 * 1000;
+    const fails = (dbL.loginHistory || []).filter((l) => l.email === email && !l.success && new Date(l.at).getTime() > since);
+    const lastOk = (dbL.loginHistory || []).find((l) => l.email === email && l.success);
+    const failsAfterOk = lastOk ? fails.filter((l) => new Date(l.at) > new Date(lastOk.at)) : fails;
+    if (failsAfterOk.length >= 5) return res.status(429).json({ ok: false, error: 'Bahut galat login try — account 15 minute ke liye lock hai. Baad me try karo.' });
+  }
 
   const db0 = readDb();
   const masterHashOk = db0.masterSettings?.passwordHash ? verifyPassword(password, db0.masterSettings.passwordHash) : (password === ADMIN_PASSWORD);
@@ -349,6 +391,14 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   const db = readDb();
   const { qrImage, ...settings } = accountSettings(req.account, db);
   res.json({ ok: true, account: { id: req.account.id, role: req.account.role, email: req.account.email }, settings: { ...settings, hasQrImage: Boolean(qrImage) } });
+});
+
+app.post('/api/auth/refresh', requireAuth, (req, res) => {
+  if (req.account.role === 'admin') {
+    return res.json({ ok: true, token: makeToken({ sub: req.account.id, role: 'admin', email: req.account.email }) });
+  }
+  const role = req.account.role === 'master' ? 'master' : 'partner';
+  res.json({ ok: true, token: makeToken({ sub: req.account.id, role, email: req.account.email }) });
 });
 
 // ---- Apni settings: UPI ID (QR isi se banta hai), business/merchant name, callback URL ----
@@ -394,6 +444,8 @@ app.put('/api/settings', requireAuth, requirePermission('settings'), (req, res) 
   if (req.body?.pspAccountRef !== undefined) patch.pspAccountRef = String(req.body.pspAccountRef).trim();
   if (req.body?.pspMode !== undefined && ['disabled', 'test', 'live'].includes(String(req.body.pspMode))) patch.pspMode = String(req.body.pspMode);
   if (req.body?.settlementCycle !== undefined && ['manual', 'T+0', 'T+1'].includes(String(req.body.settlementCycle))) patch.settlementCycle = String(req.body.settlementCycle);
+  if (req.body?.phone !== undefined) patch.phone = String(req.body.phone).trim();
+  if (req.body?.lowBalanceThreshold !== undefined) patch.lowBalanceThreshold = Number(req.body.lowBalanceThreshold) || 0;
   if (req.body?.autoSettle !== undefined) patch.autoSettle = Boolean(req.body.autoSettle);
   if (req.account.role === 'master' && req.body?.orderExpiryMinutes !== undefined) {
     const mins = Math.min(120, Math.max(1, Number(req.body.orderExpiryMinutes) || 5));
@@ -767,6 +819,9 @@ async function processCredit(parsed, { packageName = '', source = 'notification'
 
   if (parsed.utr && db.transactions.some((t) => t.utr === parsed.utr && t.matchedOrderId)) {
     addEvidence(db, { source, amount: parsed.amount, utr: parsed.utr, sender: parsed.sender, status: 'DUPLICATE', raw: parsed.raw });
+    { const hourAgo = Date.now() - 60 * 60 * 1000;
+      const dupCount = (db.evidence || []).filter((e) => e.status === 'DUPLICATE' && new Date(e.receivedAt).getTime() > hourAgo).length;
+      if (dupCount >= 3) addAlert(db, { type: 'DUPLICATE_UTR_BURST', detail: `1 ghante me ${dupCount} duplicate UTR attempts` }); }
     writeDb(db);
     return { matched: false, duplicate: true, orderId: null };
   }
@@ -790,6 +845,19 @@ async function processCredit(parsed, { packageName = '', source = 'notification'
   db.transactions.unshift(transaction);
   writeDb(db);
 
+  if (matchedOrder) {
+    const settings = accountSettings({ role: matchedOrder.partnerId === 'master' ? 'master' : 'partner', id: matchedOrder.partnerId }, db);
+    const bigThreshold = Number(process.env.SUSPICIOUS_AMOUNT) || 50000;
+    if (matchedOrder.amount >= bigThreshold) flagSuspicious(db, matchedOrder, `LARGE_AMOUNT>=${bigThreshold}`);
+    if (settings.dailyLimit && matchedOrder.amount >= settings.dailyLimit * 0.9) flagSuspicious(db, matchedOrder, 'NEAR_DAILY_LIMIT');
+    if (parsed.sender) {
+      const since10 = Date.now() - 10 * 60 * 1000;
+      const recent = db.transactions.filter((t) => t.sender && t.sender.toLowerCase() === String(parsed.sender).toLowerCase() && t.matchedOrderId && new Date(t.receivedAt).getTime() > since10).length;
+      if (recent >= 5) flagSuspicious(db, matchedOrder, `VELOCITY_SAME_SENDER_${recent}_10min`);
+    }
+  } else if (parsed.amount >= (Number(process.env.SUSPICIOUS_AMOUNT) || 50000)) {
+    addAlert(db, { type: 'UNMATCHED_LARGE_CREDIT', ref: parsed.utr, detail: `Bina order ke Rs${parsed.amount} credit evidence mila` });
+  }
   addEvidence(db, {
     partnerId: matchedOrder?.partnerId || null, orderId: matchedOrder?.orderId || null, source,
     amount: parsed.amount, utr: parsed.utr, sender: parsed.sender,
@@ -798,8 +866,20 @@ async function processCredit(parsed, { packageName = '', source = 'notification'
   writeDb(db);
 
   if (matchedOrder) {
-    { const _prefs = accountSettings({ role: matchedOrder.partnerId === 'master' ? 'master' : 'partner', id: matchedOrder.partnerId }, db).notifyPrefs;
-    if (_prefs?.telegram !== false) notifyPaymentPaid(matchedOrder, transaction); }
+    { const _partner = (db.partners || []).find((x) => x.id === matchedOrder.partnerId);
+    const _prefs = accountSettings({ role: matchedOrder.partnerId === 'master' ? 'master' : 'partner', id: matchedOrder.partnerId }, db).notifyPrefs;
+    notifyPaymentPaid(matchedOrder, transaction, { prefs: _prefs, email: _partner?.email || ADMIN_EMAIL, phone: _partner?.phone || db.masterSettings?.phone || '' });
+    // Low balance alert (roz ek baar, threshold set ho to)
+    const _threshold = Number(_partner?.lowBalanceThreshold) || 0;
+    if (_threshold > 0) {
+      const _bal = merchantBalance(db, matchedOrder.partnerId || 'master');
+      const _today = new Date().toDateString();
+      if (_bal < _threshold && _partner && _partner._lowAlertDate !== _today) {
+        _partner._lowAlertDate = _today;
+        writeDb(db);
+        notifySimple('⚠️ <b>XPAY Low Balance Alert</b>', [`Merchant: ${matchedOrder.partnerId}`, `Balance: ₹${_bal} (threshold ₹${_threshold})`]).catch(() => {});
+      }
+    } }
   broadcastEvent({ type: 'payment.paid', orderId: matchedOrder.orderId, partnerId: matchedOrder.partnerId || 'master', amount: matchedOrder.amount, at: new Date().toISOString() });
     // Fire merchant callback in background (retries inside); never blocks the phone webhook.
     const secret = callbackSecretFor(matchedOrder, db);
@@ -1010,6 +1090,12 @@ app.put('/api/settlements/:id', requireAuth, requireAdminPerm('finance'), (req, 
   if (status === 'FAILED') {
     notifyTelegram(`⚠️ <b>XPAY Settlement FAILED</b>\n${st.id} · ${st.partnerId} · ₹${st.amount}`).catch(() => {});
   }
+  if (status === 'SETTLED') {
+    notifyTelegram(`🏦 <b>XPAY Settlement Done</b>\n${st.id} · ${st.partnerId} · ₹${st.amount}`).catch(() => {});
+    const _p = (db.partners || []).find((x) => x.id === st.partnerId);
+    const _url = _p?.callbackUrl || db.masterSettings?.callbackUrl;
+    if (_url) fireEventCallback({ url: _url, secret: _p?.apiSecret || _p?.apiKey || API_KEY, payload: { event: 'settlement.settled', settlementId: st.id, partnerId: st.partnerId, amount: st.amount, status: 'SETTLED' } }).catch(() => {});
+  }
   logAudit(db, req.account, 'SETTLEMENT_' + status, st.id);
   writeDb(db);
   res.json({ ok: true, settlement: st });
@@ -1060,6 +1146,13 @@ app.put('/api/refunds/:id', requireAuth, requireAdminPerm('finance'), (req, res)
   }
   logAudit(db, req.account, 'REFUND_' + status, refund.id);
   writeDb(db);
+  if (status === 'APPROVED') {
+    notifyTelegram(`↩️ <b>XPAY Refund Approved</b>\n${refund.id} · Order ${refund.orderId} · ₹${refund.amount}`).catch(() => {});
+    const _partner = (db.partners || []).find((x) => x.id === refund.partnerId);
+    const _order = db.orders.find((o) => o.orderId === refund.orderId);
+    if (_order?.callbackUrl) fireEventCallback({ url: _order.callbackUrl, secret: callbackSecretFor(_order, db), payload: { event: 'refund.approved', refundId: refund.id, orderId: refund.orderId, merchantOrderId: _order.merchantOrderId || null, amount: refund.amount, status: 'APPROVED' } }).catch(() => {});
+    void _partner;
+  }
   res.json({ ok: true, refund });
 });
 
@@ -1265,6 +1358,14 @@ app.get('/api/auth/login-history', requireAuth, (req, res) => {
 });
 
 // ---------- Single refund status ----------
+// ---------- Refund status (public track) ----------
+app.get('/api/refunds/track', (req, res) => {
+  const orderId = String(req.query.orderId || '');
+  const refunds = (readDb().refunds || []).filter((r) => r.orderId === orderId)
+    .map((r) => ({ refundId: r.id, amount: r.amount, status: r.status, createdAt: r.createdAt }));
+  res.json({ ok: true, orderId, refunds });
+});
+
 app.get('/api/refunds/:id', requireAuth, (req, res) => {
   const refund = (readDb().refunds || []).find((x) => x.id === req.params.id);
   if (!refund) return res.status(404).json({ ok: false, error: 'Refund nahi mila' });
@@ -1461,6 +1562,131 @@ app.get('/api/settlements.csv', requireAuth, requireAdminPerm('finance'), (req, 
     .send(toCsv(rows, ['id', 'partnerId', 'amount', 'status', 'createdAt', 'settledAt']));
 });
 
+// ---------- Suspicious alerts ----------
+app.get('/api/alerts', requireAuth, requireAdminPerm(['finance', 'logs', 'support']), (req, res) => {
+  res.json({ ok: true, alerts: scopedList(req, readDb().alerts || [], 'partnerId').slice(0, 80) });
+});
+app.put('/api/alerts/:id/read', requireAuth, requireAdminPerm(['finance', 'logs', 'support']), (req, res) => {
+  const db = readDb();
+  const a = (db.alerts || []).find((x) => x.id === req.params.id);
+  if (!a) return res.status(404).json({ ok: false, error: 'Alert nahi mila' });
+  a.read = true;
+  writeDb(db);
+  res.json({ ok: true, alert: a });
+});
+
+// ---------- Backup & recovery ----------
+function backupDir() { return path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'backups'); }
+function makeAutoBackup() {
+  try {
+    const dir = backupDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    const file = path.join(dir, `backup-${ts}.json`);
+    fs.writeFileSync(file, JSON.stringify(readDb(), null, 2));
+    const files = fs.readdirSync(dir).filter((f) => f.startsWith('backup-')).sort();
+    while (files.length > 7) { try { fs.unlinkSync(path.join(dir, files.shift())); } catch {} }
+    return file;
+  } catch (e) { console.error('auto backup failed:', e.message); return null; }
+}
+
+app.get('/api/backup/download', requireMaster, (_req, res) => {
+  const db = readDb();
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  res.type('application/json').set('Content-Disposition', `attachment; filename="xpay-backup-${stamp}.json"`).send(JSON.stringify(db, null, 2));
+});
+
+app.post('/api/backup/restore', requireMaster, (req, res) => {
+  const backup = req.body?.backup;
+  if (!backup || !Array.isArray(backup.orders) || !Array.isArray(backup.transactions) || !Array.isArray(backup.partners)) {
+    return res.status(400).json({ ok: false, error: 'Backup file sahi nahi hai (orders/transactions/partners arrays chahiye)' });
+  }
+  const db = readDb();
+  logAudit(backup, req.account, 'BACKUP_RESTORED', `orders=${backup.orders.length}`);
+  backup.partners ||= []; backup.ledger ||= []; backup.settlements ||= []; backup.refunds ||= [];
+  backup.evidence ||= []; backup.devices ||= []; backup.apiLogs ||= []; backup.webhookLogs ||= [];
+  backup.auditLogs ||= []; backup.tickets ||= []; backup.emailAccounts ||= []; backup.loginHistory ||= [];
+  backup.disputes ||= []; backup.adminUsers ||= []; backup.alerts ||= []; backup.complaints ||= [];
+  backup.processedEmailIds ||= [];
+  writeDb(backup);
+  void db;
+  res.json({ ok: true, restored: true, orders: backup.orders.length, note: 'DB restore ho gaya. Purana backup pehle download kar lena chahiye tha — auto backup data/backups me bhi milta hai (VPS par).' });
+});
+
+app.get('/api/backup/list', requireMaster, (_req, res) => {
+  try {
+    const dir = backupDir();
+    const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.startsWith('backup-')).sort().reverse() : [];
+    res.json({ ok: true, backups: files });
+  } catch { res.json({ ok: true, backups: [] }); }
+});
+
+// ---------- Customer complaints ----------
+const COMPLAINT_TYPES = ['payment_not_received', 'utr_verification', 'refund_status', 'other'];
+app.post('/api/complaints', (req, res) => {
+  const { orderId, name = '', contact = '', issueType = 'other', message = '' } = req.body || {};
+  const db = readDb();
+  const order = db.orders.find((o) => o.orderId === orderId);
+  if (!order) return res.status(404).json({ ok: false, error: 'Order ID galat hai' });
+  if (!COMPLAINT_TYPES.includes(issueType) || !String(message).trim()) {
+    return res.status(400).json({ ok: false, error: 'Issue type aur message chahiye' });
+  }
+  db.complaints ||= [];
+  const complaint = {
+    id: `CMP_${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+    orderId: order.orderId, partnerId: order.partnerId || 'master',
+    name: String(name).slice(0, 80), contact: String(contact).slice(0, 80),
+    issueType, message: String(message).slice(0, 1000),
+    status: 'OPEN', reply: '', createdAt: new Date().toISOString(),
+  };
+  db.complaints.unshift(complaint);
+  writeDb(db);
+  res.status(201).json({ ok: true, complaintId: complaint.id, note: 'Is reference ko sambhal ke rakho — status isi se check hoga.' });
+});
+
+app.get('/api/complaints/track/:id', (req, res) => {
+  const c = (readDb().complaints || []).find((x) => x.id === req.params.id);
+  if (!c) return res.status(404).json({ ok: false, error: 'Complaint nahi mili' });
+  res.json({ ok: true, status: c.status, reply: c.reply || null, issueType: c.issueType, createdAt: c.createdAt });
+});
+
+app.get('/api/complaints', requireAuth, (req, res) => {
+  res.json({ ok: true, complaints: scopedList(req, readDb().complaints || []).slice(0, 80) });
+});
+
+app.put('/api/complaints/:id', requireAuth, requireAdminPerm(['support', 'finance']), (req, res) => {
+  const db = readDb();
+  const c = (db.complaints || []).find((x) => x.id === req.params.id);
+  if (!c) return res.status(404).json({ ok: false, error: 'Complaint nahi mili' });
+  if (req.body?.reply !== undefined) c.reply = String(req.body.reply);
+  if (req.body?.status) c.status = String(req.body.status).toUpperCase();
+  else if (req.body?.reply) c.status = 'REPLIED';
+  logAudit(db, req.account, 'COMPLAINT_REPLIED', c.id);
+  writeDb(db);
+  res.json({ ok: true, complaint: c });
+});
+
+// ---------- UTR verification request ----------
+app.post('/api/orders/:orderId/verify-utr', requireAuth, (req, res) => {
+  const db = readDb();
+  const order = db.orders.find((o) => o.orderId === req.params.orderId);
+  if (!order) return res.status(404).json({ ok: false, error: 'Order nahi mila' });
+  if (req.account.role === 'partner' && (order.partnerId || 'master') !== req.account.id) return res.status(403).json({ ok: false, error: 'Haq nahi hai' });
+  const utr = String(req.body?.utr || '').trim();
+  if (!utr) return res.status(400).json({ ok: false, error: 'UTR dalo' });
+  const evMatch = (db.evidence || []).find((e) => e.utr === utr && e.orderId === order.orderId);
+  const txMatch = (db.transactions || []).find((t) => t.utr === utr && t.matchedOrderId === order.orderId);
+  const found = evMatch || txMatch;
+  res.json({
+    ok: true, orderId: order.orderId, utr,
+    evidenceFound: Boolean(found),
+    amountMatches: found ? Number(found.amount) === order.amount : false,
+    bankConfirmed: Boolean(order.bankConfirmed),
+    verificationStatus: order.verificationStatus || null,
+    note: found ? 'Evidence mila — final confirmation bank/PSP reconciliation se hogi.' : 'Is UTR ka evidence system me nahi mila.',
+  });
+});
+
 // ---------- Sandbox simulate (sirf test; apne order ke liye) ----------
 app.post('/api/test/simulate-credit', requireAuth, async (req, res) => {
   const db = readDb();
@@ -1480,6 +1706,20 @@ app.post('/api/test/simulate-credit', requireAuth, async (req, res) => {
 app.listen(PORT, '0.0.0.0', () => {
   try { const _db = readDb(); if (_db.masterSettings?.orderExpiryMinutes) ORDER_EXPIRY_MINUTES = Number(_db.masterSettings.orderExpiryMinutes) || ORDER_EXPIRY_MINUTES; } catch {}
   setInterval(runAutoSettlements, 60000);
+  setInterval(makeAutoBackup, 24 * 60 * 60 * 1000);
+  setInterval(() => {
+    try {
+      const db = readDb();
+      const before = new Set(db.orders.filter((o) => o.status === 'PENDING').map((o) => o.orderId));
+      if (expireOldOrders(db, ORDER_EXPIRY_MINUTES)) {
+        const newly = db.orders.filter((o) => o.status === 'EXPIRED' && before.has(o.orderId));
+        writeDb(db);
+        for (const o of newly.slice(0, 5)) {
+          notifyTelegram(`❌ <b>XPAY Payment Failed/Expired</b>\nOrder ${o.orderId} · ₹${o.amount} · ${o.partnerId || 'master'}`).catch(() => {});
+        }
+      }
+    } catch {}
+  }, 60000);
   console.log(`XPAY Gateway running on http://0.0.0.0:${PORT}`);
   startEmailPoller({ expiryMinutes: ORDER_EXPIRY_MINUTES });
 });
