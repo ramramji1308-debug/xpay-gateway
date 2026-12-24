@@ -127,6 +127,21 @@
     <div id="loginMsg" class="okmsg"></div>
   </div>
 
+  <div class="card hidden" id="accountCard">
+    <h3>👤 Admin Account (Username / Password)</h3>
+    <p class="sub">Current login ID: <code id="curLoginId">—</code> · Purana email bhi hamesha chalega. Username yahan badalne ke baad usi se login hoga; permanent ke liye Render Environment me <code>ADMIN_USERNAME</code> bhi set kar dein.</p>
+    <div class="row">
+      <label>Naya Username<input id="accNewUser" placeholder="jaise Jaat"></label>
+      <label>Current Password<input id="accCurPw" type="password"></label>
+      <button id="accSaveUser">Username Badlo</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>Naya Password<input id="accNewPw" type="password"></label>
+      <button id="accSavePw">Password Badlo</button>
+    </div>
+    <div id="accMsg" class="okmsg"></div>
+  </div>
+
   <div id="app" class="hidden">
     <div class="stats" id="platformStats" style="display:none">
       <div class="stat"><span>Total Merchants</span><b id="pMerchants">—</b></div>
@@ -391,7 +406,8 @@ async function enter() {
   showUserBar();
   $('app').classList.remove('hidden');
   await loadSettings();
-  if (role === 'master') { $('partnersCard').classList.remove('hidden'); $('filterCard').classList.remove('hidden'); $('adminUsersCard').classList.remove('hidden'); await loadPartners(); await loadAdminUsers(); }
+  if (role === 'master') { $('partnersCard').classList.remove('hidden'); $('filterCard').classList.remove('hidden'); $('adminUsersCard').classList.remove('hidden'); $('accountCard').classList.remove('hidden'); await loadPartners(); await loadAdminUsers(); }
+  try { const me = await (await fetch('/api/auth/me', { headers: H() })).json(); if (me.account?.username) $('curLoginId').textContent = me.account.username; } catch(e) {}
   else { $('partnersCard').classList.add('hidden'); $('filterCard').classList.add('hidden'); }
   drawChart();
   startLive();
@@ -713,6 +729,20 @@ $('backupRestoreBtn').onclick = async () => {
   const j = await r.json();
   $('backupMsg').textContent = r.ok ? '✅ Restore ho gaya! Page refresh karo.' : '❌ ' + (j.error || 'Fail');
   if (r.ok) setTimeout(() => location.reload(), 1200);
+};
+
+$('accSaveUser').onclick = async () => {
+  const r = await fetch('/api/auth/username', { method: 'PUT', headers: H(), body: JSON.stringify({ currentPassword: $('accCurPw').value, newUsername: $('accNewUser').value.trim() }) });
+  const j = await r.json();
+  $('accMsg').style.color = r.ok ? '#4ade80' : '#f87171';
+  $('accMsg').textContent = r.ok ? ('✅ Username badal gaya: ' + j.username + ' — agli baar isi se login karna.') : '❌ ' + (j.error || 'Fail');
+  if (r.ok) $('curLoginId').textContent = j.username;
+};
+$('accSavePw').onclick = async () => {
+  const r = await fetch('/api/auth/change-password', { method: 'POST', headers: H(), body: JSON.stringify({ currentPassword: $('accCurPw').value, newPassword: $('accNewPw').value }) });
+  const j = await r.json();
+  $('accMsg').style.color = r.ok ? '#4ade80' : '#f87171';
+  $('accMsg').textContent = r.ok ? '✅ Password badal gaya — agle login par naya password use hoga.' : '❌ ' + (j.error || 'Fail');
 };
 
 // ---- chart (canvas, real data) ----

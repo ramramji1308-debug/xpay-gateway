@@ -53,6 +53,7 @@ app.use((req, res, next) => {
 
 
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'admin@famgateway.local').toLowerCase();
+const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || '').trim().toLowerCase(); // vaikalpik master login id (jaise "Jaat")
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 if (!process.env.ADMIN_PASSWORD) {
   console.warn('WARNING: ADMIN_PASSWORD set nahi hai — default "admin123" chalega. Production se pehle .env me ADMIN_PASSWORD + AUTH_SECRET badlo!');
@@ -375,7 +376,8 @@ app.post('/api/auth/login', (req, res) => {
 
   const db0 = readDb();
   const masterHashOk = db0.masterSettings?.passwordHash ? verifyPassword(password, db0.masterSettings.passwordHash) : (password === ADMIN_PASSWORD);
-  if (email === ADMIN_EMAIL && masterHashOk) {
+  const masterIds = [ADMIN_EMAIL, ADMIN_USERNAME, db0.masterSettings?.username].filter(Boolean);
+  if (masterIds.includes(email) && masterHashOk) {
     if (db0.masterSettings?.totpEnabled && db0.masterSettings?.totpSecret) {
       const tempToken = makeToken({ sub: 'master', role: 'master-totp', email });
       return res.json({ ok: true, requiresTotp: true, tempToken });
@@ -409,7 +411,7 @@ app.post('/api/auth/login', (req, res) => {
 app.get('/api/auth/me', requireAuth, (req, res) => {
   const db = readDb();
   const { qrImage, ...settings } = accountSettings(req.account, db);
-  res.json({ ok: true, account: { id: req.account.id, role: req.account.role, email: req.account.email }, settings: { ...settings, hasQrImage: Boolean(qrImage) } });
+  res.json({ ok: true, account: { id: req.account.id, role: req.account.role, email: req.account.email, username: req.account.role === 'master' ? (db.masterSettings?.username || ADMIN_USERNAME || ADMIN_EMAIL) : undefined }, settings: { ...settings, hasQrImage: Boolean(qrImage) } });
 });
 
 app.post('/api/auth/refresh', requireAuth, (req, res) => {
@@ -1471,6 +1473,21 @@ app.post('/api/auth/change-password', requireAuth, (req, res) => {
   logAudit(db, req.account, 'PASSWORD_CHANGED', 'master');
   writeDb(db);
   res.json({ ok: true, note: 'Ab naye password se login karo (purana token chalta rahega, logout kar lena).' });
+});
+
+app.put('/api/auth/username', requireAuth, (req, res) => {
+  if (req.account.role !== 'master') return res.status(403).json({ ok: false, error: 'Sirf master admin apna username badal sakta hai' });
+  const current = String(req.body?.currentPassword || '');
+  const newUsername = String(req.body?.newUsername || '').trim().toLowerCase();
+  if (!/^[a-z0-9_.\-]{3,32}$/.test(newUsername)) return res.status(400).json({ ok: false, error: 'Username 3-32 character hona chahiye (letters, numbers, . _ -)' });
+  const db = readDb();
+  const currentOk = db.masterSettings?.passwordHash ? verifyPassword(current, db.masterSettings.passwordHash) : current === ADMIN_PASSWORD;
+  if (!currentOk) return res.status(401).json({ ok: false, error: 'Current password galat hai' });
+  db.masterSettings ||= {};
+  db.masterSettings.username = newUsername;
+  logAudit(db, req.account, 'USERNAME_CHANGED', newUsername);
+  writeDb(db);
+  res.json({ ok: true, username: newUsername, note: 'Ab isi username se login hoga (purana email bhi chalega). Permanent karne ke liye Render Environment me ADMIN_USERNAME bhi set kar dein.' });
 });
 
 app.get('/api/auth/login-history', requireAuth, (req, res) => {
