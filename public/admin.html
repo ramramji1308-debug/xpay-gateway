@@ -39,6 +39,15 @@
   .stat:nth-child(2){background:linear-gradient(135deg,#0ea5e9,#22d3ee)}
   .stat:nth-child(3){background:linear-gradient(135deg,#16a34a,#4ade80)}
   .stat:nth-child(4){background:linear-gradient(135deg,#f59e0b,#f97316)}
+  .stat:nth-child(5){background:linear-gradient(135deg,#db2777,#f472b6)}
+  .stat:nth-child(6){background:linear-gradient(135deg,#7c3aed,#06b6d4)}
+  .stat:nth-child(7){background:linear-gradient(135deg,#dc2626,#f97316)}
+  .stat:nth-child(8){background:linear-gradient(135deg,#059669,#34d399)}
+  .stat:nth-child(9){background:linear-gradient(135deg,#2563eb,#38bdf8)}
+  .stat:nth-child(10){background:linear-gradient(135deg,#9333ea,#e879f9)}
+  .stat:nth-child(11){background:linear-gradient(135deg,#0d9488,#2dd4bf)}
+  .stat:nth-child(12){background:linear-gradient(135deg,#b45309,#fbbf24)}
+  .stat:nth-child(13){background:linear-gradient(135deg,#475569,#94a3b8)}
   .stat span{font-size:13px;opacity:.92}.stat b{display:block;font-size:26px;margin-top:4px}
   label{font-size:13px;color:#a5b4cf;display:block}
   input,select{width:100%;margin-top:5px;padding:11px 12px;border-radius:10px;border:1px solid rgba(148,163,184,.4);background:#0f172a;color:#e8ecf8;font-size:15px}
@@ -121,9 +130,18 @@
   <div id="app" class="hidden">
     <div class="stats" id="platformStats" style="display:none">
       <div class="stat"><span>Total Merchants</span><b id="pMerchants">—</b></div>
-      <div class="stat"><span>Payment Volume</span><b id="pVolume">—</b></div>
-      <div class="stat"><span>Gateway Revenue (fees)</span><b id="pRevenue">—</b></div>
-      <div class="stat"><span>Failed/Expired</span><b id="pFailed">—</b></div>
+      <div class="stat"><span>Active Merchants</span><b id="pActive">—</b></div>
+      <div class="stat"><span>Suspended Merchants</span><b id="pSuspended">—</b></div>
+      <div class="stat"><span>Total Transactions</span><b id="pTxTotal">—</b></div>
+      <div class="stat"><span>Successful</span><b id="pSuccess">—</b></div>
+      <div class="stat"><span>Pending</span><b id="pPending">—</b></div>
+      <div class="stat"><span>Failed</span><b id="pFailed">—</b></div>
+      <div class="stat"><span>Today's Collection</span><b id="pToday">—</b></div>
+      <div class="stat"><span>Monthly Collection</span><b id="pMonth">—</b></div>
+      <div class="stat"><span>Total Payment Volume</span><b id="pVolume">—</b></div>
+      <div class="stat"><span>Gateway Revenue</span><b id="pRevenue">—</b></div>
+      <div class="stat"><span>Total Commission</span><b id="pCommission">—</b></div>
+      <div class="stat"><span>Settlement Overview (unsettled)</span><b id="pUnsettled">—</b></div>
     </div>
     <div class="card hidden" id="filterCard">
       <label style="max-width:340px">📂 Data dikhao
@@ -215,7 +233,7 @@
         <label>Fixed Fee ₹<input id="eFee" type="number" step="0.01"></label>
         <label>Daily Limit ₹<input id="eDaily" type="number"></label>
         <label>Monthly Limit ₹<input id="eMonthly" type="number"></label>
-        <label>Status<select id="eStatus"><option value="active">Active</option><option value="pending">Pending</option><option value="suspended">Suspended</option></select></label>
+        <label>Status<select id="eStatus"><option value="active">Active</option><option value="pending">Pending</option><option value="suspended">Suspended</option><option value="rejected">Rejected</option></select></label>
         <label>Callback URL<input id="eCallback"></label>
       </div>
       <div class="row" style="margin-top:10px">
@@ -230,6 +248,19 @@
         <label class="chk" style="flex:0 1 auto"><input id="eAutoSettle" type="checkbox" style="width:auto;margin:0"> Auto settlement ON</label>
         <label style="flex:0 1 auto">KYC Document (photo)<input id="eKycFile" type="file" accept="image/png,image/jpeg,image/webp"></label>
         <span id="eKycNote" class="sub"></span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label>Brand Name<input id="eBrand"></label>
+        <label>Primary Color<input id="eColor1" type="color" style="height:44px;padding:4px"></label>
+        <label>Secondary Color<input id="eColor2" type="color" style="height:44px;padding:4px"></label>
+        <label>Logo Upload<input id="eLogoFile" type="file" accept="image/png,image/jpeg,image/webp"></label>
+        <span id="eLogoNote" class="sub"></span>
+        <label>Custom Domain<input id="eDomain" placeholder="pay.merishop.com"></label>
+        <label>Support Email<input id="eSupEmail"></label>
+        <label>Support Phone<input id="eSupPhone"></label>
+        <label>PSP Provider<input id="ePspProvider" placeholder="HDFC PG"></label>
+        <label>PSP Account Ref<input id="ePspRef"></label>
+        <label>PSP Mode<select id="ePspMode"><option value="disabled">Disabled</option><option value="test">Test</option><option value="live">Live</option></select></label>
       </div>
       <div style="margin-top:12px"><b style="font-size:14px">🔐 Permissions</b>
         <div class="row" id="editPerms" style="margin-top:8px"><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="createOrder" checked> Payment link / order banana</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="qrUpload" checked> QR + Logo upload</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="settings" checked> Apni settings badalna (UPI, callback)</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="devices" checked> Device register karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="refunds" checked> Refund request karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="settlementsView" checked> Settlement history dekhna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="tickets" checked> Support ticket</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="apiKeys" checked> API key/secret dekhna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="twoFactor" checked> 2FA on/off karna</label><label class="chk" style="flex:0 1 auto"><input type="checkbox" class="ePerm" value="disputes" checked> Dispute banana</label></div>
@@ -264,6 +295,13 @@
     <div class="card" id="devicesCard"><h3>📱 Registered Devices (Capture APK)</h3><div id="devicesList"><p class="sub">Loading…</p></div></div>
 
     <div class="card" id="ticketsCard"><h3>🎫 Support Tickets</h3><div id="ticketsList"><p class="sub">Loading…</p></div></div>
+
+    <div class="card" id="commissionCard">
+      <h3>💹 Commission Report (merchant-wise)</h3>
+      <button class="sec" id="dlCommissionCsv" style="margin-bottom:10px">⬇ Commission CSV</button>
+      <button class="sec" id="dlReconCsv" style="margin-bottom:10px">⬇ Reconciliation CSV</button>
+      <div style="overflow-x:auto"><table><thead><tr><th>Merchant</th><th>Rate</th><th>Orders</th><th>Paid</th><th>Volume</th><th>Fees (Revenue)</th><th>Refunds</th><th>Balance</th></tr></thead><tbody id="commissionRows"></tbody></table></div>
+    </div>
 
     <div class="card" id="disputesCard">
       <h3>⚖️ Disputes</h3>
@@ -471,13 +509,24 @@ async function loadPartners() {
     <td><code>${esc(p.apiKey.slice(0,8))}…</code></td><td>${p.status === 'pending' ? '🟡 Pending' : (p.status === 'suspended' || p.active === false ? '🔴 Band' : '🟢 Chalu')}</td>
     <td><button class="sec" style="padding:6px 10px;font-size:12px" onclick="regen('${p.id}')">Nayi API Key</button>
     <button class="sec" style="padding:6px 10px;font-size:12px" onclick="togglePartner('${p.id}', ${p.active === false})">${p.active === false ? 'Chalu Karo' : 'Band Karo'}</button>
-    <button class="sec" style="padding:6px 10px;font-size:12px" onclick="editPartner('${p.id}')">✏️ Edit</button></td></tr>`).join('');
+    <button class="sec" style="padding:6px 10px;font-size:12px" onclick="editPartner('${p.id}')">✏️ Edit</button>
+    <button class="sec" style="padding:6px 10px;font-size:12px" onclick="regenSecret('${p.id}')">🔑 Secret</button>
+    <button class="sec" style="padding:6px 10px;font-size:12px" onclick="merchantHistory('${p.id}')">🧾 History</button>
+    <button class="sec" style="padding:6px 10px;font-size:12px" onclick="merchantActivity('${p.id}')">📜 Activity</button></td></tr>`).join('');
 }
 window.regen = async id => { const j = await (await fetch(`/api/partners/${id}/regenerate-key`, { method: 'POST', headers: H(), body: '{}' })).json();
   alert('Nayi API Key (partner ko bhejo):\n' + j.apiKey); loadPartners(); };
+window.regenSecret = async id => { if (!confirm('Secret key regenerate kar dein? Purani secret band ho jayegi, merchant ko nayi bhejni hogi.')) return;
+  const j = await (await fetch('/api/partners/' + id, { method: 'PUT', headers: H(), body: JSON.stringify({ apiSecret: 'regenerate' }) })).json();
+  alert(j.ok ? ('✅ Nayi Secret Key (merchant ko bhejo):\n' + (j.partner.apiSecret || j.partner.apiKey)) : '❌ Fail'); loadPartners(); };
+window.merchantHistory = id => { $('partnerFilter').value = id; loadData(); document.querySelector('#txCard, #orders')?.scrollIntoView({ behavior: 'smooth' }); $('orders')?.scrollIntoView({ behavior: 'smooth' }); };
+window.merchantActivity = id => { $('partnerFilter').value = id; loadData(); $('logsCard').scrollIntoView({ behavior: 'smooth' }); };
 window.togglePartner = async (id, activate) => { await fetch(`/api/partners/${id}`, { method: 'PUT', headers: H(), body: JSON.stringify({ active: activate }) }); loadPartners(); loadData(); };
 let editingPartnerId = null;
 let editKycDoc = undefined;
+let editLogo = undefined;
+$('eLogoFile').onchange = () => { const f = $('eLogoFile').files[0]; if (!f) return;
+  const r = new FileReader(); r.onload = () => { editLogo = r.result; $('eLogoNote').textContent = '✅ Naya logo select — Save dabao.'; }; r.readAsDataURL(f); };
 $('eKycFile').onchange = () => { const f = $('eKycFile').files[0]; if (!f) return;
   const r = new FileReader(); r.onload = () => { editKycDoc = r.result; $('eKycNote').textContent = '✅ Nayi KYC doc select ho gayi — Save dabao.'; }; r.readAsDataURL(f); };
 window.editPartner = id => {
@@ -494,7 +543,11 @@ window.editPartner = id => {
   $('ePlan').value = p.plan || 'free'; $('ePlanPrice').value = p.planPrice || 0;
   $('eCycle').value = p.settlementCycle || 'manual'; $('eAutoSettle').checked = Boolean(p.autoSettle);
   $('eKycNote').textContent = p.hasKycDoc ? '✅ KYC document upload hai' : 'Koi KYC doc nahi';
-  editKycDoc = undefined;
+  editKycDoc = undefined; editLogo = undefined;
+  $('eBrand').value = p.brandName || ''; $('eColor1').value = p.primaryColor || '#4f46e5'; $('eColor2').value = p.secondaryColor || '#9333ea';
+  $('eDomain').value = p.customDomain || ''; $('eSupEmail').value = p.supportEmail || ''; $('eSupPhone').value = p.supportPhone || '';
+  $('ePspProvider').value = p.pspProvider || ''; $('ePspRef').value = p.pspAccountRef || ''; $('ePspMode').value = p.pspMode || 'disabled';
+  $('eLogoNote').textContent = p.hasLogo ? '✅ Logo upload hai' : 'Koi logo nahi';
   document.querySelectorAll('.ePerm').forEach(c => { c.checked = !(p.permissions && p.permissions[c.value] === false); });
   $('editMsg').textContent = '';
   $('editMerchantCard').classList.remove('hidden');
@@ -513,7 +566,11 @@ $('saveEditPartner').onclick = async () => {
     pan: $('ePan').value.trim(), gstin: $('eGstin').value.trim(), bankLast4: $('eBankLast4').value.trim(), ifsc: $('eIfsc').value.trim(),
     kycStatus: $('eKycStatus').value, plan: $('ePlan').value, planPrice: Number($('ePlanPrice').value) || 0,
     settlementCycle: $('eCycle').value, autoSettle: $('eAutoSettle').checked,
-    ...(editKycDoc !== undefined ? { kycDocImage: editKycDoc } : {}) }) });
+    brandName: $('eBrand').value.trim(), primaryColor: $('eColor1').value, secondaryColor: $('eColor2').value,
+    customDomain: $('eDomain').value.trim(), supportEmail: $('eSupEmail').value.trim(), supportPhone: $('eSupPhone').value.trim(),
+    pspProvider: $('ePspProvider').value.trim(), pspAccountRef: $('ePspRef').value.trim(), pspMode: $('ePspMode').value,
+    ...(editKycDoc !== undefined ? { kycDocImage: editKycDoc } : {}),
+    ...(editLogo !== undefined ? { logoImage: editLogo } : {}) }) });
   const j = await r.json();
   $('editMsg').style.color = r.ok ? '#4ade80' : '#f87171';
   $('editMsg').textContent = r.ok ? '✅ Save ho gaya — merchant par turant laagu.' : '❌ ' + (j.error || 'Fail');
@@ -538,7 +595,11 @@ async function loadFinance() {
   const q = filterQs();
   if (role === 'master') {
     const ps = await (await fetch('/api/platform/stats', { headers: H() })).json();
-    if (ps.ok) { $('platformStats').style.display = 'grid'; $('pMerchants').textContent = ps.merchantsTotal + ' (' + ps.merchantsActive + ' active)'; $('pVolume').textContent = '₹' + ps.volume; $('pRevenue').textContent = '₹' + ps.gatewayRevenue; $('pFailed').textContent = ps.failed; }
+    if (ps.ok) { $('platformStats').style.display = 'grid';
+      $('pMerchants').textContent = ps.merchantsTotal; $('pActive').textContent = ps.merchantsActive; $('pSuspended').textContent = ps.merchantsSuspended;
+      $('pTxTotal').textContent = ps.transactionsTotal; $('pSuccess').textContent = ps.successful; $('pPending').textContent = ps.pending; $('pFailed').textContent = ps.failed;
+      $('pToday').textContent = '₹' + ps.collectedToday; $('pMonth').textContent = '₹' + ps.collectedMonth; $('pVolume').textContent = '₹' + ps.volume;
+      $('pRevenue').textContent = '₹' + ps.gatewayRevenue; $('pCommission').textContent = '₹' + ps.commission; $('pUnsettled').textContent = '₹' + ps.unsettled; }
   }
   // settlements
   const st = await (await fetch('/api/settlements' + q, { headers: H() })).json();
@@ -560,6 +621,8 @@ async function loadFinance() {
 async function loadDisputesReconLogs() {
   const q = filterQs();
   try {
+    const _cr = await fetch('/api/reports/commission', { headers: H() });
+    if (_cr.ok) { const j = await _cr.json(); $('commissionRows').innerHTML = (j.rows || []).map(x => `<tr><td><b>${esc(x.businessName || x.partnerId)}</b><br><span style="color:#94a3b8">${esc(x.email)}</span></td><td>${x.commissionPercent}% + ₹${x.fixedFee}</td><td>${x.orders}</td><td>${x.paidOrders}</td><td>₹${x.volume}</td><td>₹${x.fees}</td><td>₹${x.refunds}</td><td>₹${x.balance}</td></tr>`).join('') || '<tr><td colspan="8">Koi data nahi</td></tr>'; }
     const dp = await (await fetch('/api/disputes' + q, { headers: H() })).json();
     $('disputesList').innerHTML = ((dp.disputes || []).map(x => `${esc(x.id)} · Order ${esc(x.orderId)} · ₹${x.amount} · <b>${esc(x.status)}</b> · ${esc(x.reason || '')} ${x.resolution ? '· ' + esc(x.resolution) : ''}
       ${role === 'master' ? `<button class="sec" style="padding:4px 9px;font-size:12px" onclick="disputeAct('${x.id}','INVESTIGATING')">Investigating</button> <button class="sec" style="padding:4px 9px;font-size:12px" onclick="disputeAct('${x.id}','RESOLVED')">Resolved</button> <button class="sec" style="padding:4px 9px;font-size:12px" onclick="disputeAct('${x.id}','REJECTED')">Reject</button>` : ''}`).join('<br>') || 'Koi dispute nahi');
@@ -587,6 +650,8 @@ $('createDispute').onclick = async () => {
   const j = await r.json(); alert(r.ok ? '✅ Dispute ban gaya' : '❌ ' + (j.error || 'Fail')); if (r.ok) loadData();
 };
 $('dlSettleCsv').onclick = () => downloadCsv('/api/settlements.csv', 'settlements.csv');
+$('dlCommissionCsv').onclick = () => downloadCsv('/api/reports/commission.csv', 'commission-report.csv');
+$('dlReconCsv').onclick = () => downloadCsv('/api/reconciliation.csv', 'reconciliation.csv');
 $('autoSettleBtn').onclick = async () => { const r = await fetch('/api/settlements/auto-run', { method: 'POST', headers: H(), body: '{}' }); const j = await r.json(); alert(r.ok ? '✅ Auto-settlement check ho gaya (eligible accounts ke PENDING records ban gaye honge).' : '❌ ' + j.error); loadData(); };
 async function loadAdminUsers() {
   if (role !== 'master') return;

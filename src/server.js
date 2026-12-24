@@ -531,7 +531,7 @@ app.put('/api/partners/:id', requireMaster, (req, res) => {
   const db = readDb();
   const p = (db.partners || []).find((x) => x.id === req.params.id);
   if (!p) return res.status(404).json({ ok: false, error: 'Partner nahi mila' });
-  const { name, upiId, merchantName, businessName, callbackUrl, active, password, status, commissionPercent, fixedFee, dailyLimit, monthlyLimit, brandName, primaryColor, secondaryColor, allowedIps, apiSecret, permissions, pan, gstin, bankLast4, ifsc, kycStatus, plan, planPrice, supportEmail, supportPhone, customDomain, settlementCycle, autoSettle, kycDocImage } = req.body || {};
+  const { name, upiId, merchantName, businessName, callbackUrl, active, password, status, commissionPercent, fixedFee, dailyLimit, monthlyLimit, brandName, primaryColor, secondaryColor, allowedIps, apiSecret, permissions, pan, gstin, bankLast4, ifsc, kycStatus, plan, planPrice, supportEmail, supportPhone, customDomain, settlementCycle, autoSettle, kycDocImage, pspProvider, pspAccountRef, pspMode, logoImage } = req.body || {};
   if (name !== undefined) p.name = String(name);
   if (upiId !== undefined) p.upiId = String(upiId);
   if (merchantName !== undefined) p.merchantName = String(merchantName);
@@ -561,6 +561,15 @@ app.put('/api/partners/:id', requireMaster, (req, res) => {
   if (customDomain !== undefined) p.customDomain = String(customDomain);
   if (settlementCycle !== undefined && ['manual', 'T+0', 'T+1'].includes(String(settlementCycle))) p.settlementCycle = String(settlementCycle);
   if (autoSettle !== undefined) p.autoSettle = Boolean(autoSettle);
+  if (pspProvider !== undefined) p.pspProvider = String(pspProvider);
+  if (pspAccountRef !== undefined) p.pspAccountRef = String(pspAccountRef);
+  if (pspMode !== undefined && ['disabled', 'test', 'live'].includes(String(pspMode))) p.pspMode = String(pspMode);
+  if (logoImage !== undefined) {
+    if (logoImage !== null && !(/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(String(logoImage)) && String(logoImage).length < 900000)) {
+      return res.status(400).json({ ok: false, error: 'Logo image sahi nahi (PNG/JPG 500KB se kam)' });
+    }
+    p.logoImage = logoImage || null;
+  }
   if (kycDocImage !== undefined) {
     if (kycDocImage !== null && !(/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(String(kycDocImage)) && String(kycDocImage).length < 900000)) {
       return res.status(400).json({ ok: false, error: 'KYC document image sahi nahi (PNG/JPG 500KB se kam)' });
@@ -1790,6 +1799,46 @@ app.post('/api/telegram/webhook', async (req, res) => {
   else reply = 'Unknown command. /help bhejo.';
   notifyTelegram(reply, chatId).catch(() => {});
   res.json({ ok: true, handled: true, command: text.split(' ')[0] });
+});
+
+// ---------- Commission report (per merchant) ----------
+function commissionRows(db) {
+  const merchants = [{ id: 'master', email: ADMIN_EMAIL, businessName: 'Master (XPAY)' }, ...(db.partners || [])];
+  return merchants.map((m) => {
+    const orders = db.orders.filter((o) => (o.partnerId || 'master') === m.id);
+    const paid = orders.filter((o) => o.status === 'PAID');
+    const fees = (db.ledger || []).filter((e) => e.partnerId === m.id && e.type === 'FEE').reduce((a, e) => a + Math.abs(e.amount), 0);
+    const refunds = (db.refunds || []).filter((r) => r.partnerId === m.id && r.status === 'APPROVED').reduce((a, r) => a + r.amount, 0);
+    return {
+      partnerId: m.id, email: m.email || '', businessName: m.businessName || m.name || '',
+      commissionPercent: m.commissionPercent || 0, fixedFee: m.fixedFee || 0,
+      orders: orders.length, paidOrders: paid.length,
+      volume: Math.round(paid.reduce((a, o) => a + o.amount, 0) * 100) / 100,
+      fees: Math.round(fees * 100) / 100,
+      refunds: Math.round(refunds * 100) / 100,
+      balance: merchantBalance(db, m.id),
+    };
+  });
+}
+
+app.get('/api/reports/commission', requireAuth, requireAdminPerm('finance'), (_req, res) => {
+  res.json({ ok: true, rows: commissionRows(readDb()) });
+});
+
+app.get('/api/reports/commission.csv', requireAuth, requireAdminPerm('finance'), (_req, res) => {
+  const rows = commissionRows(readDb());
+  res.type('text/csv').set('Content-Disposition', 'attachment; filename="commission-report.csv"')
+    .send(toCsv(rows, ['partnerId', 'email', 'businessName', 'commissionPercent', 'fixedFee', 'orders', 'paidOrders', 'volume', 'fees', 'refunds', 'balance']));
+});
+
+app.get('/api/reconciliation.csv', requireAuth, requireAdminPerm('finance'), (_req, res) => {
+  const db = readDb();
+  const rows = db.orders.filter((o) => o.status === 'PAID').map((o) => ({
+    orderId: o.orderId, partnerId: o.partnerId || 'master', amount: o.amount,
+    utr: o.utr || '', bankConfirmed: o.bankConfirmed ? 'YES' : 'NO', paidAt: o.paidAt || '',
+  }));
+  res.type('text/csv').set('Content-Disposition', 'attachment; filename="reconciliation.csv"')
+    .send(toCsv(rows, ['orderId', 'partnerId', 'amount', 'utr', 'bankConfirmed', 'paidAt']));
 });
 
 // ---------- Sandbox simulate (sirf test; apne order ke liye) ----------
