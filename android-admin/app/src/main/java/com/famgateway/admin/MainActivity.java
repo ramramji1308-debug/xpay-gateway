@@ -1,0 +1,98 @@
+package com.famgateway.admin;
+
+import android.app.Activity;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+/** Admin app: pehle server URL dalo, phir gateway ka /admin panel WebView me khulta hai.
+ *  Wahi panel browser me bhi chalta hai — email login, UPI/QR settings, partners, dashboard sab wahan hai. */
+public class MainActivity extends Activity {
+
+    private WebView web;
+    private SharedPreferences prefs;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences("famgateway_admin", MODE_PRIVATE);
+        String url = prefs.getString("serverUrl", "").trim();
+
+        if (url.isEmpty()) {
+            showUrlForm();
+        } else {
+            openAdmin(url);
+        }
+    }
+
+    private void showUrlForm() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        root.setPadding(pad, pad, pad, pad);
+
+        TextView title = new TextView(this);
+        title.setText("FamGateway Admin");
+        title.setTextSize(22);
+        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        root.addView(title);
+
+        TextView desc = new TextView(this);
+        desc.setText("\nApne gateway server ka URL dalo. Jaise:\n• https://your-domain.com\n• http://192.168.1.5:3000 (ek hi WiFi par test ke liye)");
+        root.addView(desc);
+
+        EditText field = new EditText(this);
+        field.setHint("https://your-domain.com");
+        field.setInputType(android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        root.addView(field);
+
+        Button btn = new Button(this);
+        btn.setText("Admin Panel Kholo");
+        btn.setOnClickListener(v -> {
+            String url = field.getText().toString().trim();
+            if (url.isEmpty()) {
+                Toast.makeText(this, "Pehle server URL dalo", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            prefs.edit().putString("serverUrl", url).apply();
+            openAdmin(url);
+        });
+        root.addView(btn);
+
+        TextView tip = new TextView(this);
+        tip.setText("\nTip: URL badalne ke liye app ka data clear karo (Settings → Apps → FamGateway Admin → Clear storage), ya browser me seedha /admin kholo.");
+        tip.setTextSize(13);
+        root.addView(tip);
+
+        setContentView(root);
+    }
+
+    private void openAdmin(String baseUrl) {
+        String base = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setTextZoom(100);
+        web.setWebViewClient(new WebViewClient());
+        web.setWebChromeClient(new WebChromeClient());
+        web.loadUrl(base + "/admin");
+        setContentView(web);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+}

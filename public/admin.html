@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Gateway Admin</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:960px;margin:20px auto;padding:0 14px;color:#0f172a;background:#f8fafc}
+  .card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin:12px 0}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+  .stat b{font-size:22px;display:block}
+  table{width:100%;border-collapse:collapse;font-size:13px} td,th{border-bottom:1px solid #eee;padding:7px;text-align:left}
+  input,select{padding:9px;border:1px solid #ccc;border-radius:8px;max-width:100%}
+  button{padding:9px 14px;border:0;border-radius:8px;background:#4f46e5;color:#fff;font-weight:700;cursor:pointer}
+  button.sec{background:#e2e8f0;color:#0f172a} button.danger{background:#dc2626}
+  .PAID{color:#15803d;font-weight:700}.PENDING{color:#b45309;font-weight:700}.EXPIRED,.CANCELLED{color:#94a3b8}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:end} .row label{font-size:13px;color:#475569}
+  code{background:#f1f5f9;padding:2px 6px;border-radius:6px;word-break:break-all}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<h2>💳 Payment Gateway Admin <a href="/docs" style="font-size:14px">📖 API Documentation</a></h2>
+
+<div class="card" id="loginCard">
+  <b>Email se login karo</b>
+  <div class="row" style="margin-top:10px">
+    <label>Email<br><input id="email" type="email" style="width:230px" placeholder="admin@..."></label>
+    <label>Password<br><input id="password" type="password" style="width:180px"></label>
+    <button id="loginBtn">Login</button>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <label>Ya API Key<br><input id="apiKeyInput" type="password" style="width:300px" placeholder="x-api-key (.env / partner wali)"></label>
+    <button class="sec" id="keyBtn">API Key se kholo</button>
+  </div>
+  <div id="who" style="margin-top:8px;color:#475569;font-size:13px"></div>
+</div>
+
+<div id="app" class="hidden">
+  <div class="card" id="filterCard">
+    <label>Data dikhao:
+      <select id="partnerFilter"><option value="">Sab Partners (Master)</option></select>
+    </label>
+    <span style="color:#64748b;font-size:13px"> Partner login par sirf apna data dikhega.</span>
+  </div>
+
+  <div class="stats">
+    <div class="card stat">Total Collected<b id="sTotal">—</b></div>
+    <div class="card stat">Aaj Ka<b id="sToday">—</b></div>
+    <div class="card stat">Paid Orders<b id="sPaid">—</b></div>
+    <div class="card stat">Pending<b id="sPending">—</b></div>
+  </div>
+
+  <div class="card">
+    <b>⚙️ QR / UPI Settings</b>
+    <p style="color:#64748b;font-size:13px;margin:6px 0">Yahan jo UPI ID daloge, naye orders ka QR aur UPI link usi par banega.</p>
+    <div class="row">
+      <label>UPI ID<br><input id="setUpi" style="width:210px" placeholder="name@okaxis"></label>
+      <label>Business Name<br><input id="setBiz" style="width:170px"></label>
+      <label>Merchant Name (QR par)<br><input id="setMerchant" style="width:170px"></label>
+      <label>Callback URL<br><input id="setCallback" style="width:260px" placeholder="https://apki-website.com/payment-callback"></label>
+      <button id="saveSettings">Save</button>
+    </div>
+    <div id="setMsg" style="font-size:13px;color:#15803d;margin-top:6px"></div>
+  </div>
+
+  <div class="card" id="partnersCard">
+    <b>🤝 Partners</b>
+    <p style="color:#64748b;font-size:13px;margin:6px 0">Har partner ka apna API key, UPI ID aur data alag rahega. Partner ko uski API key de do, wo apni website me lagayega.</p>
+    <div class="row">
+      <label>Partner Name<br><input id="pName" style="width:150px"></label>
+      <label>Email (login)<br><input id="pEmail" type="email" style="width:200px"></label>
+      <label>Password<br><input id="pPass" style="width:140px"></label>
+      <label>UPI ID<br><input id="pUpi" style="width:160px" placeholder="name@ybl"></label>
+      <button id="createPartner">Partner Banao</button>
+    </div>
+    <div id="newPartnerKey" style="margin-top:8px"></div>
+    <div style="overflow-x:auto;margin-top:10px"><table><thead><tr><th>Name</th><th>Email</th><th>UPI</th><th>API Key</th><th>Active</th><th>Action</th></tr></thead><tbody id="partnerRows"></tbody></table></div>
+  </div>
+
+  <div class="card"><b>Recent Orders</b><div style="overflow-x:auto"><table><thead><tr><th>Order</th><th>Amount</th><th>Status</th><th>Partner</th><th>Merchant Order</th><th>Time</th></tr></thead><tbody id="orders"></tbody></table></div></div>
+  <div class="card"><b>Recent Credits (SMS / Notification / Email)</b><div style="overflow-x:auto"><table><thead><tr><th>Amount</th><th>From</th><th>Source</th><th>UTR</th><th>Matched</th></tr></thead><tbody id="txs"></tbody></table></div></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let token = '', apiKey = '', role = '', myId = '';
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const H = () => token ? { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' }
+                      : { 'x-api-key': apiKey, 'Content-Type': 'application/json' };
+const filterQs = () => { const v = $('partnerFilter').value; return (v && role === 'master') ? '?partnerId=' + encodeURIComponent(v) : ''; };
+
+async function enter() {
+  $('app').classList.remove('hidden');
+  await loadSettings();
+  if (role === 'master') { $('partnersCard').classList.remove('hidden'); await loadPartners(); $('filterCard').classList.remove('hidden'); }
+  else { $('partnersCard').classList.add('hidden'); $('filterCard').classList.add('hidden'); }
+  await loadData();
+}
+
+$('loginBtn').onclick = async () => {
+  const r = await fetch('/api/auth/login', { method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ email: $('email').value.trim(), password: $('password').value }) });
+  const j = await r.json();
+  if (!r.ok) { alert(j.error || 'Login fail'); return; }
+  token = j.token; role = j.account.role; myId = j.account.id;
+  $('who').textContent = 'Login: ' + j.account.email + ' (' + role + ')';
+  enter();
+};
+$('keyBtn').onclick = async () => {
+  apiKey = $('apiKeyInput').value.trim(); token = '';
+  const r = await fetch('/api/auth/me', { headers: H() });
+  if (!r.ok) { alert('API key galat hai'); return; }
+  const j = await r.json(); role = j.account.role; myId = j.account.id;
+  $('who').textContent = 'API key login: ' + j.account.email + ' (' + role + ')';
+  enter();
+};
+
+async function loadSettings() {
+  const j = await (await fetch('/api/settings', { headers: H() })).json();
+  if (!j.ok) return;
+  $('setUpi').value = j.settings.upiId || ''; $('setBiz').value = j.settings.businessName || '';
+  $('setMerchant').value = j.settings.merchantName || ''; $('setCallback').value = j.settings.callbackUrl || '';
+}
+$('saveSettings').onclick = async () => {
+  const r = await fetch('/api/settings', { method: 'PUT', headers: H(), body: JSON.stringify({
+    upiId: $('setUpi').value.trim(), businessName: $('setBiz').value.trim(),
+    merchantName: $('setMerchant').value.trim(), callbackUrl: $('setCallback').value.trim() }) });
+  const j = await r.json();
+  $('setMsg').textContent = r.ok ? '✅ Save ho gaya. Naye orders is UPI par banenge.' : (j.error || 'Fail');
+};
+
+async function loadPartners() {
+  const j = await (await fetch('/api/partners', { headers: H() })).json();
+  if (!j.ok) return;
+  const cur = $('partnerFilter').value;
+  $('partnerFilter').innerHTML = '<option value="">Sab Partners (Master)</option>' +
+    j.partners.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  $('partnerFilter').value = cur;
+  $('partnerRows').innerHTML = j.partners.map(p => `<tr>
+    <td>${esc(p.name)}</td><td>${esc(p.email)}</td><td>${esc(p.upiId || '—')}</td>
+    <td><code>${esc(p.apiKey.slice(0,8))}…</code></td><td>${p.active === false ? '❌ Band' : '✅ Chalu'}</td>
+    <td><button class="sec" onclick="regen('${p.id}')">Nayi API Key</button>
+    <button class="sec" onclick="togglePartner('${p.id}', ${p.active === false})">${p.active === false ? 'Chalu Karo' : 'Band Karo'}</button></td></tr>`).join('');
+}
+window.regen = async id => { const j = await (await fetch(`/api/partners/${id}/regenerate-key`, { method: 'POST', headers: H(), body: '{}' })).json();
+  alert('Nayi API Key (partner ko bhejo):\n' + j.apiKey); loadPartners(); };
+window.togglePartner = async (id, activate) => { await fetch(`/api/partners/${id}`, { method: 'PUT', headers: H(), body: JSON.stringify({ active: activate }) }); loadPartners(); loadData(); };
+
+$('createPartner').onclick = async () => {
+  const r = await fetch('/api/partners', { method: 'POST', headers: H(), body: JSON.stringify({
+    name: $('pName').value.trim(), email: $('pEmail').value.trim(), password: $('pPass').value,
+    upiId: $('pUpi').value.trim() }) });
+  const j = await r.json();
+  if (!r.ok) { alert(j.error || 'Fail'); return; }
+  $('newPartnerKey').innerHTML = '✅ Partner ban gaya. Uski <b>API Key</b> copy karke nahi to ye dobara nahi dikhegi:<br><code>' + esc(j.partner.apiKey) + '</code>';
+  loadPartners();
+};
+$('partnerFilter').onchange = loadData;
+
+async function loadData() {
+  const q = filterQs();
+  const [sR, oR, tR] = await Promise.all([fetch('/api/stats' + q, {headers: H()}), fetch('/api/orders' + q, {headers: H()}), fetch('/api/transactions' + q, {headers: H()})]);
+  if (!sR.ok) return;
+  const s = await sR.json();
+  $('sTotal').textContent = '₹' + s.totalCollected; $('sToday').textContent = '₹' + s.collectedToday;
+  $('sPaid').textContent = s.paidCount; $('sPending').textContent = s.pendingCount;
+  const o = await oR.json();
+  $('orders').innerHTML = o.orders.map(x => `<tr><td>${esc(x.orderId)}</td><td>₹${x.amount}</td><td class="${x.status}">${x.status}</td><td>${esc(x.partnerId || '—')}</td><td>${esc(x.merchantOrderId || '—')}</td><td>${esc((x.createdAt||'').slice(0,19).replace('T',' '))}</td></tr>`).join('');
+  const t = await tR.json();
+  $('txs').innerHTML = t.transactions.map(x => `<tr><td>₹${x.amount}</td><td>${esc(x.sender || '—')}</td><td>${esc(x.source || x.sourceApp || '—')}</td><td>${esc(x.utr || '—')}</td><td>${esc(x.matchedOrderId || '—')}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>

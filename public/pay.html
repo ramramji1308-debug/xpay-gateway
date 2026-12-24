@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pay — Secure UPI Checkout</title>
+<style>
+  *{box-sizing:border-box} body{font-family:system-ui,sans-serif;margin:0;background:#f8fafc;color:#0f172a}
+  .wrap{max-width:430px;margin:32px auto;padding:0 16px}
+  .card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:22px;text-align:center;box-shadow:0 4px 24px rgba(0,0,0,.05)}
+  h1{font-size:20px;margin:4px 0} .muted{color:#64748b;font-size:14px}
+  .amt{font-size:36px;font-weight:800;margin:10px 0}
+  img.qr{width:230px;height:230px}
+  .btn{display:block;background:#4f46e5;color:#fff;text-decoration:none;font-weight:700;padding:14px;border-radius:10px;margin-top:14px}
+  .copy{background:#eef2ff;color:#3730a3;border:0;padding:10px 14px;border-radius:8px;font-weight:600;cursor:pointer;margin-top:10px}
+  code{background:#f1f5f9;padding:2px 6px;border-radius:6px;word-break:break-all}
+  .ok{color:#15803d;font-weight:800;font-size:22px} .err{color:#b91c1c;font-weight:700}
+  .timer{font-weight:700;color:#b45309}
+</style>
+</head>
+<body>
+<div class="wrap"><div class="card" id="card">
+  <div class="muted" id="biz">Loading…</div>
+  <h1 id="title">UPI Payment</h1>
+  <div class="amt" id="amount">₹—</div>
+  <img class="qr" id="qr" alt="UPI QR code" />
+  <div class="muted">Scan with GPay / PhonePe / Paytm / BharatPe / BHIM</div>
+  <a class="btn" id="upiBtn" href="#">Pay with UPI App</a>
+  <button class="copy" id="copyBtn">Copy UPI ID</button>
+  <div class="muted" style="margin-top:10px">UPI ID: <code id="upiId">—</code></div>
+  <p class="muted">Order: <code id="oid">—</code><br>Expires in <span class="timer" id="timer">—</span></p>
+  <p id="status" class="muted">Payment ka wait ho raha hai… payment aate hi auto-confirm ho jayega.</p>
+</div></div>
+<script>
+const orderId = location.pathname.split('/').pop();
+const $ = id => document.getElementById(id);
+let expiresAt = null, timer = null;
+
+async function load() {
+  const cfg = await (await fetch('/api/config?orderId=' + encodeURIComponent(orderId))).json();
+  $('biz').textContent = cfg.businessName || '';
+  $('upiId').textContent = cfg.upiId;
+  $('oid').textContent = orderId;
+
+  const res = await fetch('/api/orders/' + orderId);
+  if (!res.ok) { $('status').innerHTML = '<span class="err">Order nahi mila.</span>'; return; }
+  const o = await res.json();
+  $('amount').textContent = '₹' + Number(o.amount).toFixed(2);
+  $('qr').src = '/api/orders/' + orderId + '/qr.png';
+  expiresAt = o.expiresAt ? new Date(o.expiresAt).getTime() : null;
+  const tn = encodeURIComponent(orderId);
+  $('upiBtn').href = `upi://pay?pa=${encodeURIComponent(cfg.upiId)}&pn=${encodeURIComponent(cfg.merchantName||'')}&am=${Number(o.amount).toFixed(2)}&cu=INR&tn=${tn}`;
+
+  $('copyBtn').onclick = () => { navigator.clipboard.writeText(cfg.upiId); $('copyBtn').textContent = 'Copied ✓'; setTimeout(()=>$('copyBtn').textContent='Copy UPI ID',1500); };
+  tick(); timer = setInterval(tick, 3000);
+}
+
+async function tick() {
+  const o = await (await fetch('/api/orders/' + orderId)).json();
+  if (o.paid) {
+    clearInterval(timer);
+    $('status').innerHTML = '<span class="ok">✅ Payment Successful!</span><br>Paise mil gaye. Dhanyavaad!';
+    $('upiBtn').style.display = 'none';
+    return;
+  }
+  if (o.status === 'EXPIRED' || o.status === 'CANCELLED') {
+    $('status').innerHTML = '<span class="err">Ye order ' + o.status + ' hai. Naya order banao.</span>';
+  }
+  if (expiresAt) {
+    const s = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+    $('timer').textContent = Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
+  }
+}
+load();
+</script>
+</body>
+</html>

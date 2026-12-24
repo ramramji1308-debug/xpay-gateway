@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FamApp Gateway — Demo Checkout</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:520px;margin:40px auto;padding:0 16px;color:#111}
+  input,button{font-size:16px;padding:10px 12px;border-radius:8px;border:1px solid #ccc}
+  button{background:#4f46e5;color:#fff;border:0;cursor:pointer}
+  button.secondary{background:#eee;color:#111}
+  .box{border:1px solid #e5e7eb;border-radius:12px;padding:16px;margin-top:16px}
+  .muted{color:#666;font-size:14px}
+  code{word-break:break-all;background:#f3f4f6;padding:2px 6px;border-radius:6px}
+  #status.paid{color:#15803d;font-weight:700}
+</style>
+</head>
+<body>
+<h1>FamApp Gateway Demo</h1>
+<p class="muted">API key <code>.env</code> wali dalo, amount bharo, order banao. UPI link khul ke pay karo — payment aate hi status PAID ho jayega (Gmail poller / MacroDroid webhook se).</p>
+
+<label>API Key<br><input id="apiKey" style="width:100%" placeholder="x-api-key" /></label><br><br>
+<label>Amount (₹)<br><input id="amount" type="number" min="1" value="100" style="width:100%" /></label><br><br>
+<button id="create">Create Order</button>
+<button id="simulate" class="secondary" type="button">Simulate Payment (test)</button>
+
+<div class="box" id="result" hidden>
+  <div>Order ID: <code id="orderId"></code></div>
+  <div>Pay amount: <b id="payAmount"></b></div>
+  <div>Status: <span id="status">PENDING</span></div>
+  <p><a id="upiLink" href="#">UPI app se pay karo</a></p>
+  <p class="muted" id="upiText"></p>
+</div>
+
+<script>
+let current = null, timer = null;
+const $ = id => document.getElementById(id);
+const headers = () => ({ 'Content-Type': 'application/json', 'x-api-key': $('apiKey').value.trim() });
+
+$('create').onclick = async () => {
+  clearInterval(timer);
+  const res = await fetch('/api/orders', { method: 'POST', headers: headers(), body: JSON.stringify({ amount: Number($('amount').value) }) });
+  const data = await res.json();
+  if (!res.ok) { alert(data.error || 'Error'); return; }
+  current = data.order;
+  $('result').hidden = false;
+  $('orderId').textContent = current.orderId;
+  $('payAmount').textContent = '₹' + current.amount.toFixed(2);
+  $('status').textContent = current.status;
+  $('status').className = '';
+  $('upiLink').href = current.upiLink;
+  $('upiText').textContent = current.upiLink;
+  timer = setInterval(poll, 3000);
+  poll();
+};
+
+async function poll() {
+  if (!current) return;
+  const res = await fetch('/api/orders/' + current.orderId);
+  const data = await res.json();
+  $('status').textContent = data.status;
+  if (data.paid) { $('status').className = 'paid'; clearInterval(timer); }
+}
+
+$('simulate').onclick = async () => {
+  if (!current) { alert('Pehle order banao'); return; }
+  const res = await fetch('/api/webhook/notification', {
+    method: 'POST', headers: headers(),
+    body: JSON.stringify({ title: 'FamApp', text: `You received ₹${current.amount.toFixed(2)} from Test User for ${current.orderId}`, packageName: 'com.fampay.in' })
+  });
+  const data = await res.json();
+  alert('Webhook matched: ' + data.matched + ' order: ' + data.orderId);
+  poll();
+};
+</script>
+</body>
+</html>

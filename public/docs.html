@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>API Documentation — Payment Gateway</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:860px;margin:24px auto;padding:0 16px;color:#0f172a;line-height:1.55}
+  h1{font-size:24px} h2{margin-top:28px;border-bottom:1px solid #e2e8f0;padding-bottom:6px}
+  code{background:#f1f5f9;padding:2px 6px;border-radius:6px;font-size:13px}
+  pre{background:#0f172a;color:#e2e8f0;padding:14px;border-radius:10px;overflow-x:auto;font-size:13px}
+  .step{background:#eef2ff;border-radius:10px;padding:10px 14px;margin:8px 0}
+  table{border-collapse:collapse;width:100%} td,th{border:1px solid #e2e8f0;padding:8px;text-align:left;font-size:14px}
+</style>
+</head>
+<body>
+<h1>📖 API Documentation</h1>
+<p>Apni website ko is gateway se jodne ka pura tarika. Pehle local/server par <b>test</b> karo, phir live domain par lagao.</p>
+
+<h2>1. API Key kahan milegi?</h2>
+<div class="step"><b>Master admin:</b> server ki <code>.env</code> file me <code>API_KEY=</code> wali key. <b>Partner:</b> admin panel (/admin) → Partners → partner banate hi key milti hai (ek baar copy kar lo). Har partner ki key alag = data bhi alag.</div>
+
+<h2>2. Order banao (website ke server se)</h2>
+<pre>curl -X POST https://your-domain.com/api/orders \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: YOUR_API_KEY" \
+  -d '{"amount": 250, "merchantOrderId": "SHOP_1001",
+       "callbackUrl": "https://your-shop.com/payment-callback"}'</pre>
+<p>Response: <code>{ order: { orderId: "FAM_XXXXXXXX", upiLink: "upi://pay?..." }, payUrl: "/pay/FAM_XXXXXXXX" }</code><br>
+Customer ko <code>payUrl</code> par redirect karo — QR + UPI button + auto-confirm wala page khulega.</p>
+<table><tr><th>Field</th><th>Matlab</th></tr>
+<tr><td><code>amount</code></td><td>₹ amount (zaroori)</td></tr>
+<tr><td><code>merchantOrderId</code></td><td>Tumhare system ka order no. — same id dobara bhejne par purana order hi milega (double order nahi banega)</td></tr>
+<tr><td><code>callbackUrl</code></td><td>Payment confirm hone par gateway is URL par POST karega (blank ho to settings wala use hoga)</td></tr>
+<tr><td><code>metadata</code></td><td>Koi bhi extra jaankari, callback me wapas aayegi</td></tr></table>
+
+<h2>3. Payment confirm — callback verify karo</h2>
+<p>Payment milte hi tumhari website par POST aayega:</p>
+<pre>{"event":"payment.paid","orderId":"FAM_XXXXXXXX","merchantOrderId":"SHOP_1001",
+ "status":"PAID","amount":250,"utr":"512345678901","paidAt":"..."}</pre>
+<p>Header <code>x-gateway-signature: sha256=&lt;hmac&gt;</code> aayega. Secret = partner ki API key (ya server par <code>WEBHOOK_SECRET</code> set ho to wo). Verify karo:</p>
+<pre>// Node.js
+const crypto = require('crypto');
+const expected = 'sha256=' + crypto.createHmac('sha256', SECRET).update(rawBody).digest('hex');
+if (expected !== req.headers['x-gateway-signature']) return res.status(401).end();
+// sahi hai -> apna order PAID mark karo, res 200 bhejo</pre>
+<p>Callback fail ho to gateway 3 baar retry karta hai. Browser se status bhi dekh sakte ho: <code>GET /api/orders/:orderId</code> → <code>{paid: true/false, status}</code>.</p>
+
+<h2>4. Phone setup (payment pakdne ke liye)</h2>
+<div class="step"><b>SMS Capture APK</b> (is project ke saath diya hai): app me server URL + API key dalo, SMS aur Notification permission do. Saari UPI credits (GPay/PhonePe/Paytm/FamApp/bank SMS) auto server par jayengi.</div>
+<div class="step"><b>Ya MacroDroid:</b> trigger "SMS Received" / "Notification Received" → action HTTP POST <code>/api/webhook/sms</code> ya <code>/api/webhook/notification</code>, header <code>x-api-key</code>.</div>
+<div class="step"><b>Ya Email:</b> <code>.env</code> me <code>GMAIL_USER</code> + <code>GMAIL_APP_PASSWORD</code> (Google App Password) dalo — INBOX + Spam dono check honge.</div>
+
+<h2>5. Deploy se pehle test kaise karein ⭐</h2>
+<p>Server par domain lagane se <b>pehle</b> ye 4 test zaroor karo:</p>
+<pre># 1) Server chala?
+PORT=3000 npm start
+curl http://localhost:3000/health
+# → {"ok":true,"service":"famapp-gateway",...}
+
+# 2) Order banta hai? (apni .env wali API_KEY dalo)
+curl -X POST http://localhost:3000/api/orders \
+  -H "Content-Type: application/json" -H "x-api-key: YOUR_API_KEY" \
+  -d '{"amount": 100}'
+# → orderId + upiLink + payUrl milega. Browser me payUrl kholo, QR dikhega.
+
+# 3) Payment simulate karke dekho (bina asli paise ke)
+#    /demo page kholo → API key dalo → order banao → "Simulate Payment" dabao
+#    Order PAID ho jayega to sab sahi hai.
+
+# 4) Asli chhota test: ₹1 ka order bana ke apne hi UPI se pay karo.
+#    SMS/Notification aate hi status PAID hona chahiye aur /admin me dikhega.</pre>
+<p>Chaaron pass ho jayein tabhi hosting/domain par lagao aur <code>.env</code> me <code>UPI_ID</code>, <code>ADMIN_PASSWORD</code> badal do.</p>
+
+<h2>6. Baki endpoints</h2>
+<table><tr><th>Endpoint</th><th>Kaam</th></tr>
+<tr><td><code>POST /api/auth/login</code></td><td>Email + password se login (token milta hai)</td></tr>
+<tr><td><code>GET/PUT /api/settings</code></td><td>Apna UPI ID, business name, callback URL badlo (QR isi se banta hai)</td></tr>
+<tr><td><code>GET /api/orders</code> · <code>/api/stats</code></td><td>Orders aur dashboard numbers (partner apna hi dekhega)</td></tr>
+<tr><td><code>POST /api/partners</code></td><td>Sirf master: naya partner banao, uski API key milegi</td></tr>
+<tr><td><code>POST /api/orders/:id/cancel</code></td><td>Order band karo</td></tr></table>
+</body>
+</html>
