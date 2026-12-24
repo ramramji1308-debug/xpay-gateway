@@ -9,7 +9,7 @@ import { firePaymentCallback, fireEventCallback } from './callback.js';
 import fs from 'node:fs';
 import { hashPassword, verifyPassword, makeToken, verifyToken, totpSecret, verifyTotp, otpauthUrl } from './auth.js';
 import { notifyPaymentPaid, notifyTelegram, notifySimple, sendEmail, sendSms } from './notify.js';
-import { expireOldOrders, matchOrderForTransaction, readDb, writeDb } from './store.js';
+import { expireOldOrders, matchOrderForTransaction, readDb, writeDb, pruneOld } from './store.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startEmailPoller } from './emailPoller.js';
@@ -206,6 +206,7 @@ function accountSettings(account, db) {
       dailyLimit: p.dailyLimit ? Number(p.dailyLimit) : null,
       monthlyLimit: p.monthlyLimit ? Number(p.monthlyLimit) : null,
       permissions: normalizePermissions(p.permissions),
+      consent: p.consent || null,
       notifyPrefs: { telegram: !(p.notifyPrefs && p.notifyPrefs.telegram === false), email: !(p.notifyPrefs && p.notifyPrefs.email === false), sms: !(p.notifyPrefs && p.notifyPrefs.sms === false) },
       pspProvider: p.pspProvider || '', pspAccountRef: p.pspAccountRef || '', pspMode: p.pspMode || 'disabled',
       telegramChatId: p.telegramChatId || '', footerText: p.footerText || '', welcomeText: p.welcomeText || '',
@@ -463,6 +464,14 @@ app.put('/api/settings', requireAuth, requirePermission('settings'), (req, res) 
   if (req.body?.pspMode !== undefined && ['disabled', 'test', 'live'].includes(String(req.body.pspMode))) patch.pspMode = String(req.body.pspMode);
   if (req.body?.settlementCycle !== undefined && ['manual', 'T+0', 'T+1'].includes(String(req.body.settlementCycle))) patch.settlementCycle = String(req.body.settlementCycle);
   if (req.body?.phone !== undefined) patch.phone = String(req.body.phone).trim();
+  if (req.body?.consent !== undefined && req.body.consent && typeof req.body.consent === 'object') {
+    patch.consent = {
+      termsVersion: '1.0', termsAcceptedAt: new Date().toISOString(),
+      smsEvidence: req.body.consent.smsEvidence !== false,
+      notificationEvidence: req.body.consent.notificationEvidence !== false,
+      emailSync: req.body.consent.emailSync !== false,
+    };
+  }
   if (req.body?.legalName !== undefined) patch.legalName = String(req.body.legalName).trim();
   if (req.body?.lowBalanceThreshold !== undefined) patch.lowBalanceThreshold = Number(req.body.lowBalanceThreshold) || 0;
   if (req.body?.telegramChatId !== undefined) patch.telegramChatId = String(req.body.telegramChatId).trim();
@@ -529,6 +538,7 @@ app.post('/api/partners', requireMaster, (req, res) => {
     brandName: String(brandName || businessName || name), primaryColor: String(primaryColor || '#4f46e5'),
     secondaryColor: String(secondaryColor || '#9333ea'), allowedIps: String(allowedIps || ''),
     permissions: normalizePermissions(permissions),
+    consent: { termsVersion: '1.0', termsAcceptedAt: new Date().toISOString(), smsEvidence: true, notificationEvidence: true, emailSync: true },
     pan: String(pan || ''), gstin: String(gstin || ''), bankLast4: String(bankLast4 || ''), ifsc: String(ifsc || ''),
     kycStatus: ['pending', 'verified', 'rejected'].includes(kycStatus) ? kycStatus : 'pending',
     plan: String(plan || 'free'), planPrice: Number(planPrice) || 0, planExpiresAt: null,
@@ -1086,6 +1096,7 @@ app.post('/api/merchants/register', (req, res) => {
     merchantName: String(name), callbackUrl: null, commissionPercent: 0, fixedFee: 0,
     dailyLimit: null, monthlyLimit: null, brandName: String(businessName || name),
     primaryColor: '#4f46e5', secondaryColor: '#9333ea', allowedIps: '',
+    consent: { termsVersion: '1.0', termsAcceptedAt: new Date().toISOString(), smsEvidence: true, notificationEvidence: true, emailSync: true },
     status: 'pending', active: false, createdAt: new Date().toISOString(),
   };
   db.partners.push(partner);
@@ -1733,6 +1744,15 @@ app.get('/api/backup/list', requireMaster, (_req, res) => {
   } catch { res.json({ ok: true, backups: [] }); }
 });
 
+app.post('/api/admin/prune-now', requireMaster, (_req, res) => {
+  const db = readDb();
+  const days = Number(process.env.RETENTION_DAYS) || 90;
+  const before = { apiLogs: (db.apiLogs || []).length, auditLogs: (db.auditLogs || []).length, webhookLogs: (db.webhookLogs || []).length, loginHistory: (db.loginHistory || []).length };
+  pruneOld(db, days);
+  writeDb(db);
+  res.json({ ok: true, retentionDays: days, before, after: { apiLogs: db.apiLogs.length, auditLogs: db.auditLogs.length, webhookLogs: db.webhookLogs.length, loginHistory: db.loginHistory.length } });
+});
+
 // ---------- Customer complaints ----------
 const COMPLAINT_TYPES = ['payment_not_received', 'utr_verification', 'refund_status', 'other'];
 app.post('/api/complaints', (req, res) => {
@@ -1977,6 +1997,7 @@ app.listen(PORT, '0.0.0.0', () => {
   try { const _db = readDb(); if (_db.masterSettings?.orderExpiryMinutes) ORDER_EXPIRY_MINUTES = Number(_db.masterSettings.orderExpiryMinutes) || ORDER_EXPIRY_MINUTES; } catch {}
   setInterval(runAutoSettlements, 60000);
   setInterval(makeAutoBackup, 24 * 60 * 60 * 1000);
+  setInterval(() => { try { const db = readDb(); if (pruneOld(db)) writeDb(db); } catch {} }, 24 * 60 * 60 * 1000);
   setInterval(() => {
     try {
       const now = new Date();

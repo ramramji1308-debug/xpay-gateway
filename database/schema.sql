@@ -233,3 +233,97 @@ CREATE TABLE notifications (
   sent BOOLEAN NOT NULL DEFAULT false,
   at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- ===================== Additional normalized tables =====================
+
+CREATE TABLE admin_roles (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name        TEXT UNIQUE NOT NULL, -- super_admin|finance|support|viewer
+  permissions JSONB NOT NULL DEFAULT '{}'
+);
+INSERT INTO admin_roles (name, permissions) VALUES
+  ('super_admin', '{"all":true}'),
+  ('finance',     '{"settlements":true,"refunds":true,"reconciliation":true,"logs":true}'),
+  ('support',     '{"tickets":true,"disputes":true,"logs":true}'),
+  ('viewer',      '{"logs":true}');
+
+CREATE TABLE merchant_settings (
+  merchant_id UUID PRIMARY KEY REFERENCES merchants(id) ON DELETE CASCADE,
+  upi_id      TEXT,
+  callback_url TEXT,
+  settlement_cycle TEXT NOT NULL DEFAULT 'manual', -- manual|T+0|T+1
+  auto_settle BOOLEAN NOT NULL DEFAULT false,
+  notify_prefs JSONB NOT NULL DEFAULT '{}',
+  consent     JSONB NOT NULL DEFAULT '{}',
+  qr_image_ref TEXT,
+  allowed_ips TEXT[] NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE utr_references (
+  utr         TEXT PRIMARY KEY,
+  merchant_id UUID NOT NULL REFERENCES merchants(id),
+  order_id    UUID REFERENCES payment_orders(id),
+  amount      NUMERIC(14,2),
+  first_seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_utr_merchant ON utr_references(merchant_id);
+
+CREATE TABLE psp_integrations (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  merchant_id UUID REFERENCES merchants(id),
+  provider    TEXT NOT NULL,
+  account_ref TEXT,
+  mode        TEXT NOT NULL DEFAULT 'disabled', -- disabled|test|live
+  webhook_secret_ref TEXT, -- reference to secret manager, never the secret itself
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE device_permissions (
+  device_id   UUID NOT NULL REFERENCES apk_devices(id) ON DELETE CASCADE,
+  permission  TEXT NOT NULL, -- sms|notification_access|email_sync
+  granted     BOOLEAN NOT NULL DEFAULT false,
+  checked_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (device_id, permission)
+);
+
+CREATE TABLE sms_evidence (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  device_id   UUID REFERENCES apk_devices(id),
+  merchant_id UUID REFERENCES merchants(id),
+  order_id    UUID REFERENCES payment_orders(id),
+  sender      TEXT, amount NUMERIC(14,2), utr TEXT,
+  status      TEXT NOT NULL, -- MATCHED|UNMATCHED|DUPLICATE
+  received_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE notification_evidence (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  device_id   UUID REFERENCES apk_devices(id),
+  merchant_id UUID REFERENCES merchants(id),
+  order_id    UUID REFERENCES payment_orders(id),
+  source_app  TEXT, amount NUMERIC(14,2), utr TEXT,
+  status      TEXT NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE email_evidence (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  email_account_id UUID REFERENCES email_accounts(id) ON DELETE SET NULL,
+  merchant_id UUID REFERENCES merchants(id),
+  order_id    UUID REFERENCES payment_orders(id),
+  folder      TEXT, -- INBOX|SPAM|TRASH
+  amount      NUMERIC(14,2), utr TEXT,
+  status      TEXT NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE complaints (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id    UUID REFERENCES payment_orders(id),
+  merchant_id UUID REFERENCES merchants(id),
+  ref_code    TEXT UNIQUE NOT NULL,
+  issue_type  TEXT NOT NULL, -- payment_not_received|utr_verification|refund_status|other
+  message     TEXT NOT NULL,
+  contact     TEXT,
+  status      TEXT NOT NULL DEFAULT 'OPEN',
+  reply       TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);

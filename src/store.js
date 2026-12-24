@@ -1,6 +1,42 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// ---- Encryption at rest for sensitive fields (apiSecret, email appPassword, totp secrets) ----
+// ENCRYPTION_KEY env set ho to AES-256-GCM se file me encrypted jayega; na ho to plaintext (demo).
+function encKey() {
+  const raw = process.env.ENCRYPTION_KEY || '';
+  if (!raw) return null;
+  return crypto.createHash('sha256').update(raw).digest();
+}
+const SENSITIVE_KEYS = new Set(['apiSecret', 'appPassword', 'totpSecret', 'totpPendingSecret']);
+function walkSensitive(obj, fn) {
+  if (!obj || typeof obj !== 'object') return;
+  for (const [k, v] of Object.entries(obj)) {
+    if (SENSITIVE_KEYS.has(k) && typeof v === 'string' && v) obj[k] = fn(v);
+    else if (v && typeof v === 'object') walkSensitive(v, fn);
+  }
+}
+function encryptValue(plain) {
+  const key = encKey();
+  if (!key || plain.startsWith('enc:v1:')) return plain;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString('base64')}:${tag.toString('base64')}:${enc.toString('base64')}`;
+}
+function decryptValue(stored) {
+  const key = encKey();
+  if (!key || !stored.startsWith('enc:v1:')) return stored;
+  try {
+    const [, , ivB64, tagB64, dataB64] = stored.split(':');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64'));
+    decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
+    return Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64')), decipher.final()]).toString('utf8');
+  } catch { return stored; }
+}
 
 const DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
@@ -41,6 +77,7 @@ export function readDb() {
   try {
     const raw = fs.readFileSync(DB_PATH, 'utf-8');
     const db = JSON.parse(raw);
+    walkSensitive(db, decryptValue);
     // migrate older db files
     db.orders ||= [];
     db.transactions ||= [];
@@ -68,7 +105,24 @@ export function readDb() {
 
 export function writeDb(db) {
   ensureDb();
-  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2));
+  const clone = JSON.parse(JSON.stringify(db)); // in-memory objects plain hi rahenge, file me encrypted
+  delete clone._pendingCallbacks;
+  walkSensitive(clone, encryptValue);
+  fs.writeFileSync(DB_PATH, JSON.stringify(clone, null, 2));
+}
+
+/** Purane logs/records retention se zyada purane hatao (default 90 din, env RETENTION_DAYS). */
+export function pruneOld(db, retentionDays = null) {
+  const days = retentionDays || Number(process.env.RETENTION_DAYS) || 90;
+  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+  const keepRecent = (list, dateField) => (list || []).filter((x) => new Date(x[dateField] || x.at || x.createdAt || 0).getTime() > cutoff);
+  const before = JSON.stringify(db).length;
+  db.apiLogs = keepRecent(db.apiLogs, 'at');
+  db.auditLogs = keepRecent(db.auditLogs, 'at');
+  db.webhookLogs = keepRecent(db.webhookLogs, 'at');
+  db.loginHistory = keepRecent(db.loginHistory, 'at');
+  db.alerts = keepRecent(db.alerts, 'at');
+  return Math.abs(before - JSON.stringify(db).length) > 0;
 }
 
 export function expireOldOrders(db, expiryMinutes = 5) {
