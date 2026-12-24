@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>XPAY — Secure UPI Checkout</title>
 <style>
-  *{box-sizing:border-box} body{font-family:system-ui,sans-serif;margin:0;background:#f8fafc;color:#0f172a}
+  *{box-sizing:border-box} body{font-family:system-ui,sans-serif;margin:0;color:#0f172a;background:linear-gradient(130deg,#e0e7ff,#f8fafc 50%,#fae8ff);background-size:220% 220%;animation:bgShift 14s ease infinite;min-height:100vh}
+  @keyframes bgShift{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  .card{animation:fadeUp .5s ease both}
   .wrap{max-width:430px;margin:32px auto;padding:0 16px}
   .card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:22px;text-align:center;box-shadow:0 4px 24px rgba(0,0,0,.05)}
   h1{font-size:20px;margin:4px 0} .muted{color:#64748b;font-size:14px}

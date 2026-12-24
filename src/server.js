@@ -23,7 +23,7 @@ const BUSINESS_NAME = process.env.BUSINESS_NAME || MERCHANT_NAME;
 const ORDER_EXPIRY_MINUTES = Number(process.env.ORDER_EXPIRY_MINUTES) || 5;
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '2mb' })); // QR image upload (base64) ke liye
 
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'admin@famgateway.local').toLowerCase();
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
@@ -96,6 +96,8 @@ function accountSettings(account, db) {
       merchantName: p.merchantName || MERCHANT_NAME,
       businessName: p.businessName || p.name || BUSINESS_NAME,
       callbackUrl: p.callbackUrl || null,
+      qrImage: p.qrImage || null,
+      useUploadedQr: Boolean(p.useUploadedQr),
     };
   }
   const m = db.masterSettings || {};
@@ -104,6 +106,8 @@ function accountSettings(account, db) {
     merchantName: m.merchantName || MERCHANT_NAME,
     businessName: m.businessName || BUSINESS_NAME,
     callbackUrl: m.callbackUrl || null,
+    qrImage: m.qrImage || null,
+    useUploadedQr: Boolean(m.useUploadedQr),
   };
 }
 
@@ -114,7 +118,7 @@ function callbackSecretFor(order, db) {
 }
 
 function publicPartner(p) {
-  const { passwordHash, ...rest } = p;
+  const { passwordHash, qrImage, ...rest } = p;
   return rest;
 }
 
@@ -132,7 +136,7 @@ app.get('/api/config', (req, res) => {
     const order = db.orders.find((o) => o.orderId === req.query.orderId);
     if (order) {
       const settings = accountSettings({ role: order.partnerId === 'master' ? 'master' : 'partner', id: order.partnerId }, db);
-      return res.json({ ok: true, businessName: settings.businessName, merchantName: settings.merchantName, upiId: settings.upiId, orderId: order.orderId, amount: order.amount });
+      return res.json({ ok: true, businessName: settings.businessName, merchantName: settings.merchantName, upiId: settings.upiId, orderId: order.orderId, amount: order.amount, uploadedQr: Boolean(settings.useUploadedQr && settings.qrImage) });
     }
   }
   res.json({ ok: true, businessName: BUSINESS_NAME, merchantName: MERCHANT_NAME, upiId: UPI_ID });
@@ -160,7 +164,8 @@ app.post('/api/auth/login', (req, res) => {
 
 app.get('/api/auth/me', requireAuth, (req, res) => {
   const db = readDb();
-  res.json({ ok: true, account: { id: req.account.id, role: req.account.role, email: req.account.email }, settings: accountSettings(req.account, db) });
+  const { qrImage, ...settings } = accountSettings(req.account, db);
+  res.json({ ok: true, account: { id: req.account.id, role: req.account.role, email: req.account.email }, settings: { ...settings, hasQrImage: Boolean(qrImage) } });
 });
 
 // ---- Apni settings: UPI ID (QR isi se banta hai), business/merchant name, callback URL ----
@@ -169,7 +174,11 @@ app.get('/api/settings', requireAuth, (req, res) => {
 });
 
 app.put('/api/settings', requireAuth, (req, res) => {
-  const { upiId, merchantName, businessName, callbackUrl } = req.body || {};
+  const { upiId, merchantName, businessName, callbackUrl, qrImage, useUploadedQr } = req.body || {};
+  if (qrImage !== undefined && qrImage !== null) {
+    const ok = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(String(qrImage)) && String(qrImage).length < 900000;
+    if (!ok) return res.status(400).json({ ok: false, error: 'QR image sahi nahi hai (PNG/JPG, 500KB se kam)' });
+  }
   if (upiId !== undefined && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(String(upiId).trim())) {
     return res.status(400).json({ ok: false, error: 'Sahi UPI ID dalo (jaise name@okaxis)' });
   }
@@ -179,6 +188,8 @@ app.put('/api/settings', requireAuth, (req, res) => {
   if (merchantName !== undefined) patch.merchantName = String(merchantName).trim();
   if (businessName !== undefined) patch.businessName = String(businessName).trim();
   if (callbackUrl !== undefined) patch.callbackUrl = String(callbackUrl || '').trim() || null;
+  if (qrImage !== undefined) patch.qrImage = qrImage || null;
+  if (useUploadedQr !== undefined) patch.useUploadedQr = Boolean(useUploadedQr);
 
   if (req.account.role === 'partner') {
     const p = db.partners.find((x) => x.id === req.account.id);
@@ -337,11 +348,19 @@ app.post('/api/orders', requireApiKey, (req, res) => {
   return res.status(201).json({ ok: true, order, payUrl: `/pay/${orderId}` });
 });
 
-// QR image for the order's UPI link (scan with any UPI app)
+// QR image for the order's UPI link (scan with any UPI app).
+// Agar account ne apna uploaded QR on kiya hai to wahi static QR dikhega,
+// warna amount ke saath auto-generated QR banega.
 app.get('/api/orders/:orderId/qr.png', async (req, res) => {
   const db = readDb();
   const order = db.orders.find((o) => o.orderId === req.params.orderId);
   if (!order) return res.status(404).json({ ok: false, error: 'Order not found' });
+
+  const settings = accountSettings({ role: order.partnerId === 'master' ? 'master' : 'partner', id: order.partnerId }, db);
+  if (settings.useUploadedQr && settings.qrImage) {
+    const m = String(settings.qrImage).match(/^data:([^;]+);base64,(.*)$/s);
+    if (m) return res.type(m[1]).send(Buffer.from(m[2], 'base64'));
+  }
   res.type('png').send(await QRCode.toBuffer(order.upiLink, { width: 420, margin: 2 }));
 });
 
