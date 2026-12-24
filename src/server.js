@@ -24,6 +24,7 @@ const BUSINESS_NAME = process.env.BUSINESS_NAME || MERCHANT_NAME;
 const ORDER_EXPIRY_MINUTES = Number(process.env.ORDER_EXPIRY_MINUTES) || 5;
 
 app.use(cors());
+app.use((req, _res, next) => { if (req.url.startsWith('/api/v1/')) req.url = req.url.replace('/api/v1', '/api'); next(); });
 app.use(express.json({ limit: '2mb' })); // QR image upload (base64) ke liye
 
 // ---------- API request logs ----------
@@ -95,7 +96,7 @@ function accountFromApiKey(key) {
 function authAccount(req) {
   const auth = req.headers.authorization || '';
   const bearer = auth.startsWith('Bearer ') ? auth.slice(7) : '';
-  const tokenData = verifyToken(bearer || req.headers['x-auth-token'] || '');
+  const tokenData = verifyToken(bearer || req.headers['x-auth-token'] || req.query.token || '');
   if (tokenData) {
     if (tokenData.role === 'master') return { id: 'master', role: 'master', email: tokenData.email };
     const db = readDb();
@@ -179,6 +180,7 @@ function accountSettings(account, db) {
       dailyLimit: p.dailyLimit ? Number(p.dailyLimit) : null,
       monthlyLimit: p.monthlyLimit ? Number(p.monthlyLimit) : null,
       permissions: normalizePermissions(p.permissions),
+      notifyPrefs: { telegram: !(p.notifyPrefs && p.notifyPrefs.telegram === false), email: !(p.notifyPrefs && p.notifyPrefs.email === false) },
     };
   }
   const m = db.masterSettings || {};
@@ -202,6 +204,7 @@ function accountSettings(account, db) {
     dailyLimit: m.dailyLimit ? Number(m.dailyLimit) : null,
     monthlyLimit: m.monthlyLimit ? Number(m.monthlyLimit) : null,
     permissions: normalizePermissions(null),
+    notifyPrefs: { telegram: !(m.notifyPrefs && m.notifyPrefs.telegram === false), email: !(m.notifyPrefs && m.notifyPrefs.email === false) },
   };
 }
 
@@ -220,6 +223,12 @@ function logAudit(db, account, action, detail = '') {
   db.auditLogs ||= [];
   db.auditLogs.unshift({ id: `AUD_${crypto.randomBytes(4).toString('hex').toUpperCase()}`, actor: account?.email || 'unknown', role: account?.role || '', action, detail: String(detail).slice(0, 300), at: new Date().toISOString() });
   if (db.auditLogs.length > 500) db.auditLogs = db.auditLogs.slice(0, 500);
+}
+
+function recordLogin(db, email, ip, success) {
+  db.loginHistory ||= [];
+  db.loginHistory.unshift({ id: `LOG_${crypto.randomBytes(4).toString('hex').toUpperCase()}`, email, ip: ip || '', success: Boolean(success), at: new Date().toISOString() });
+  if (db.loginHistory.length > 500) db.loginHistory = db.loginHistory.slice(0, 500);
 }
 
 function addEvidence(db, { partnerId, orderId, source, amount, utr, sender, status, raw }) {
@@ -242,6 +251,11 @@ function scopedList(req, list, pidField = 'partnerId') {
 }
 
 const rateBuckets = new Map();
+const sseClients = new Set();
+function broadcastEvent(data) {
+  const line = `data: ${JSON.stringify(data)}\n\n`;
+  for (const res of sseClients) { try { res.write(line); } catch {} }
+}
 
 function csvEscape(v) {
   const str = String(v ?? '');
@@ -278,12 +292,14 @@ app.post('/api/auth/login', (req, res) => {
   const password = String(req.body?.password || '');
   if (!email || !password) return res.status(400).json({ ok: false, error: 'email aur password chahiye' });
 
-  if (email === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
-    const db0 = readDb();
+  const db0 = readDb();
+  const masterHashOk = db0.masterSettings?.passwordHash ? verifyPassword(password, db0.masterSettings.passwordHash) : (password === ADMIN_PASSWORD);
+  if (email === ADMIN_EMAIL && masterHashOk) {
     if (db0.masterSettings?.totpEnabled && db0.masterSettings?.totpSecret) {
       const tempToken = makeToken({ sub: 'master', role: 'master-totp', email });
       return res.json({ ok: true, requiresTotp: true, tempToken });
     }
+    recordLogin(db0, email, clientIp(req), true); writeDb(db0);
     const token = makeToken({ sub: 'master', role: 'master', email });
     return res.json({ ok: true, token, account: { id: 'master', role: 'master', email, name: 'Master Admin' } });
   }
@@ -295,9 +311,11 @@ app.post('/api/auth/login', (req, res) => {
       const tempToken = makeToken({ sub: p.id, role: 'partner-totp', email: p.email });
       return res.json({ ok: true, requiresTotp: true, tempToken });
     }
+    recordLogin(db, p.email, clientIp(req), true); writeDb(db);
     const token = makeToken({ sub: p.id, role: 'partner', email: p.email });
     return res.json({ ok: true, token, account: { id: p.id, role: 'partner', email: p.email, name: p.name, businessName: p.businessName || p.name } });
   }
+  { const dbF = readDb(); recordLogin(dbF, email, clientIp(req), false); writeDb(dbF); }
   return res.status(401).json({ ok: false, error: 'Email ya password galat hai' });
 });
 
@@ -345,6 +363,7 @@ app.put('/api/settings', requireAuth, requirePermission('settings'), (req, res) 
   if (supportPhone !== undefined) patch.supportPhone = String(supportPhone).trim();
   if (customDomain !== undefined) patch.customDomain = String(customDomain).trim();
   if (allowedIps !== undefined) patch.allowedIps = String(allowedIps).trim();
+  if (req.body?.notifyPrefs !== undefined) patch.notifyPrefs = { telegram: req.body.notifyPrefs?.telegram !== false, email: req.body.notifyPrefs?.email !== false };
   if (req.account.role === 'master') {
     if (commissionPercent !== undefined) patch.commissionPercent = Number(commissionPercent) || 0;
     if (fixedFee !== undefined) patch.fixedFee = Number(fixedFee) || 0;
@@ -370,7 +389,7 @@ app.get('/api/partners', requireMaster, (_req, res) => {
 });
 
 app.post('/api/partners', requireMaster, (req, res) => {
-  const { name, email, password, upiId = '', merchantName = '', businessName = '', callbackUrl = '', commissionPercent = 0, fixedFee = 0, dailyLimit = null, monthlyLimit = null, brandName = '', primaryColor = '#4f46e5', secondaryColor = '#9333ea', allowedIps = '', status = 'active', permissions = null } = req.body || {};
+  const { name, email, password, upiId = '', merchantName = '', businessName = '', callbackUrl = '', commissionPercent = 0, fixedFee = 0, dailyLimit = null, monthlyLimit = null, brandName = '', primaryColor = '#4f46e5', secondaryColor = '#9333ea', allowedIps = '', status = 'active', permissions = null, pan = '', gstin = '', bankLast4 = '', ifsc = '', kycStatus = 'pending', plan = 'free', planPrice = 0, supportEmail = '', supportPhone = '', customDomain = '' } = req.body || {};
   if (!name || !email || !password) return res.status(400).json({ ok: false, error: 'name, email aur password chahiye' });
   const db = readDb();
   if ((db.partners || []).some((p) => p.email?.toLowerCase() === String(email).toLowerCase())) {
@@ -389,6 +408,10 @@ app.post('/api/partners', requireMaster, (req, res) => {
     brandName: String(brandName || businessName || name), primaryColor: String(primaryColor || '#4f46e5'),
     secondaryColor: String(secondaryColor || '#9333ea'), allowedIps: String(allowedIps || ''),
     permissions: normalizePermissions(permissions),
+    pan: String(pan || ''), gstin: String(gstin || ''), bankLast4: String(bankLast4 || ''), ifsc: String(ifsc || ''),
+    kycStatus: ['pending', 'verified', 'rejected'].includes(kycStatus) ? kycStatus : 'pending',
+    plan: String(plan || 'free'), planPrice: Number(planPrice) || 0, planExpiresAt: null,
+    supportEmail: String(supportEmail || ''), supportPhone: String(supportPhone || ''), customDomain: String(customDomain || ''),
     status: ['pending', 'active', 'suspended'].includes(status) ? status : 'active',
     active: status !== 'suspended', createdAt: new Date().toISOString(),
   };
@@ -402,7 +425,7 @@ app.put('/api/partners/:id', requireMaster, (req, res) => {
   const db = readDb();
   const p = (db.partners || []).find((x) => x.id === req.params.id);
   if (!p) return res.status(404).json({ ok: false, error: 'Partner nahi mila' });
-  const { name, upiId, merchantName, businessName, callbackUrl, active, password, status, commissionPercent, fixedFee, dailyLimit, monthlyLimit, brandName, primaryColor, secondaryColor, allowedIps, apiSecret, permissions } = req.body || {};
+  const { name, upiId, merchantName, businessName, callbackUrl, active, password, status, commissionPercent, fixedFee, dailyLimit, monthlyLimit, brandName, primaryColor, secondaryColor, allowedIps, apiSecret, permissions, pan, gstin, bankLast4, ifsc, kycStatus, plan, planPrice, supportEmail, supportPhone, customDomain } = req.body || {};
   if (name !== undefined) p.name = String(name);
   if (upiId !== undefined) p.upiId = String(upiId);
   if (merchantName !== undefined) p.merchantName = String(merchantName);
@@ -420,6 +443,16 @@ app.put('/api/partners/:id', requireMaster, (req, res) => {
   if (allowedIps !== undefined) p.allowedIps = String(allowedIps);
   if (apiSecret === 'regenerate') p.apiSecret = crypto.randomBytes(32).toString('hex');
   if (permissions !== undefined) p.permissions = normalizePermissions(permissions);
+  if (pan !== undefined) p.pan = String(pan);
+  if (gstin !== undefined) p.gstin = String(gstin);
+  if (bankLast4 !== undefined) p.bankLast4 = String(bankLast4);
+  if (ifsc !== undefined) p.ifsc = String(ifsc);
+  if (kycStatus !== undefined && ['pending', 'verified', 'rejected'].includes(kycStatus)) p.kycStatus = kycStatus;
+  if (plan !== undefined) p.plan = String(plan);
+  if (planPrice !== undefined) p.planPrice = Number(planPrice) || 0;
+  if (supportEmail !== undefined) p.supportEmail = String(supportEmail);
+  if (supportPhone !== undefined) p.supportPhone = String(supportPhone);
+  if (customDomain !== undefined) p.customDomain = String(customDomain);
   if (password) p.passwordHash = hashPassword(password);
   logAudit(db, req.account, 'MERCHANT_UPDATED', `${p.id} ${p.email}`);
   writeDb(db);
@@ -609,8 +642,11 @@ app.get('/api/orders/:orderId', (req, res) => {
     baseAmount: order.baseAmount ?? order.amount,
     amount: order.amount,
     expiresAt: order.expiresAt || null,
+    createdAt: order.createdAt || null,
     paidAt: order.paidAt,
     transactionId: order.transactionId,
+    utr: order.utr || order.bankUtr || null,
+    merchantOrderId: order.merchantOrderId || null,
   });
 });
 
@@ -687,7 +723,9 @@ async function processCredit(parsed, { packageName = '', source = 'notification'
   writeDb(db);
 
   if (matchedOrder) {
-    notifyPaymentPaid(matchedOrder, transaction);
+    { const _prefs = accountSettings({ role: matchedOrder.partnerId === 'master' ? 'master' : 'partner', id: matchedOrder.partnerId }, db).notifyPrefs;
+    if (_prefs?.telegram !== false) notifyPaymentPaid(matchedOrder, transaction); }
+  broadcastEvent({ type: 'payment.paid', orderId: matchedOrder.orderId, partnerId: matchedOrder.partnerId || 'master', amount: matchedOrder.amount, at: new Date().toISOString() });
     // Fire merchant callback in background (retries inside); never blocks the phone webhook.
     const secret = callbackSecretFor(matchedOrder, db);
     firePaymentCallback(matchedOrder, transaction, secret).then((res) => {
@@ -1082,6 +1120,124 @@ app.get('/api/orders.csv', requireAuth, (req, res) => {
   }));
   res.type('text/csv').set('Content-Disposition', 'attachment; filename="orders.csv"')
     .send(toCsv(rows, ['orderId', 'merchantOrderId', 'amount', 'baseAmount', 'status', 'utr', 'createdAt', 'paidAt']));
+});
+
+// ---------- Invoice page ----------
+app.get('/invoice/:orderId', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'invoice.html')));
+
+// ---------- Live events (SSE) ----------
+app.get('/api/events/stream', (req, res) => {
+  const account = authAccount(req);
+  if (!account) return res.status(401).json({ ok: false, error: 'login chahiye' });
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+  res.write(`data: ${JSON.stringify({ type: 'connected', at: new Date().toISOString() })}\n\n`);
+  sseClients.add(res);
+  const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch {} }, 25000);
+  req.on('close', () => { clearInterval(ping); sseClients.delete(res); });
+});
+
+// ---------- Analytics (last N days collection) ----------
+app.get('/api/analytics/daily', requireAuth, (req, res) => {
+  const db = readDb();
+  const days = Math.min(30, Math.max(1, Number(req.query.days) || 7));
+  const pid = scopedPartnerId(req);
+  const scoped = pid ? db.orders.filter((o) => (o.partnerId || 'master') === pid) : db.orders;
+  const paid = scoped.filter((o) => o.status === 'PAID');
+  const out = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - i);
+    const next = new Date(d); next.setDate(next.getDate() + 1);
+    const dayOrders = paid.filter((o) => { const t = new Date(o.paidAt || o.createdAt); return t >= d && t < next; });
+    out.push({ date: d.toISOString().slice(0, 10), amount: Math.round(dayOrders.reduce((a, o) => a + o.amount, 0) * 100) / 100, count: dayOrders.length });
+  }
+  const total = scoped.length;
+  res.json({ ok: true, days: out, successRate: total ? Math.round((paid.length / total) * 1000) / 10 : 0, totalOrders: total, paidOrders: paid.length });
+});
+
+// ---------- Password change ----------
+app.post('/api/auth/change-password', requireAuth, (req, res) => {
+  const current = String(req.body?.currentPassword || '');
+  const next = String(req.body?.newPassword || '');
+  if (next.length < 6) return res.status(400).json({ ok: false, error: 'Naya password kam se kam 6 character' });
+  const db = readDb();
+  if (req.account.role === 'partner') {
+    const p = db.partners.find((x) => x.id === req.account.id);
+    if (!p || !verifyPassword(current, p.passwordHash)) return res.status(401).json({ ok: false, error: 'Purana password galat hai' });
+    p.passwordHash = hashPassword(next);
+    logAudit(db, req.account, 'PASSWORD_CHANGED', p.email);
+    writeDb(db);
+    return res.json({ ok: true });
+  }
+  const currentOk = db.masterSettings?.passwordHash ? verifyPassword(current, db.masterSettings.passwordHash) : current === ADMIN_PASSWORD;
+  if (!currentOk) return res.status(401).json({ ok: false, error: 'Purana password galat hai' });
+  db.masterSettings ||= {};
+  db.masterSettings.passwordHash = hashPassword(next);
+  logAudit(db, req.account, 'PASSWORD_CHANGED', 'master');
+  writeDb(db);
+  res.json({ ok: true, note: 'Ab naye password se login karo (purana token chalta rahega, logout kar lena).' });
+});
+
+app.get('/api/auth/login-history', requireAuth, (req, res) => {
+  const db = readDb();
+  const all = db.loginHistory || [];
+  const rows = req.account.role === 'master' ? all : all.filter((l) => l.email === req.account.email);
+  res.json({ ok: true, history: rows.slice(0, 50) });
+});
+
+// ---------- Single refund status ----------
+app.get('/api/refunds/:id', requireAuth, (req, res) => {
+  const refund = (readDb().refunds || []).find((x) => x.id === req.params.id);
+  if (!refund) return res.status(404).json({ ok: false, error: 'Refund nahi mila' });
+  if (req.account.role === 'partner' && refund.partnerId !== req.account.id) return res.status(403).json({ ok: false, error: 'Haq nahi hai' });
+  res.json({ ok: true, refund });
+});
+
+// ---------- Email accounts (per merchant, IMAP app password) ----------
+app.get('/api/email-accounts', requireAuth, (req, res) => {
+  const list = scopedList(req, readDb().emailAccounts || []).map(({ appPassword, ...a }) => ({ ...a, hasPassword: Boolean(appPassword) }));
+  res.json({ ok: true, accounts: list });
+});
+
+app.post('/api/email-accounts', requireAuth, (req, res) => {
+  const { user, appPassword, syncSpam = true } = req.body || {};
+  if (!user || !appPassword) return res.status(400).json({ ok: false, error: 'user (gmail) aur appPassword chahiye' });
+  const db = readDb();
+  db.emailAccounts ||= [];
+  if (db.emailAccounts.some((a) => a.user === String(user).trim())) return res.status(400).json({ ok: false, error: 'Ye email pehle se juda hai' });
+  const acc = {
+    id: `EML_${crypto.randomBytes(4).toString('hex').toUpperCase()}`, partnerId: req.account.id,
+    user: String(user).trim(), appPassword: String(appPassword), syncSpam: Boolean(syncSpam),
+    status: 'connected', lastSyncAt: null, scanned: 0, matched: 0, createdAt: new Date().toISOString(),
+  };
+  db.emailAccounts.unshift(acc);
+  logAudit(db, req.account, 'EMAIL_CONNECTED', acc.user);
+  writeDb(db);
+  const { appPassword: _pw, ...pub } = acc;
+  res.status(201).json({ ok: true, account: pub, note: 'Server har EMAIL_POLL_SECONDS me INBOX + Spam (on ho to) check karega. Password sirf server DB me rehta hai; OAuth production roadmap me hai.' });
+});
+
+app.put('/api/email-accounts/:id', requireAuth, (req, res) => {
+  const db = readDb();
+  const acc = (db.emailAccounts || []).find((a) => a.id === req.params.id);
+  if (!acc) return res.status(404).json({ ok: false, error: 'Account nahi mila' });
+  if (req.account.role === 'partner' && acc.partnerId !== req.account.id) return res.status(403).json({ ok: false, error: 'Haq nahi hai' });
+  if (req.body?.syncSpam !== undefined) acc.syncSpam = Boolean(req.body.syncSpam);
+  if (req.body?.status) acc.status = String(req.body.status);
+  writeDb(db);
+  const { appPassword: _pw, ...pub } = acc;
+  res.json({ ok: true, account: pub });
+});
+
+app.delete('/api/email-accounts/:id', requireAuth, (req, res) => {
+  const db = readDb();
+  const idx = (db.emailAccounts || []).findIndex((a) => a.id === req.params.id);
+  if (idx < 0) return res.status(404).json({ ok: false, error: 'Account nahi mila' });
+  const acc = db.emailAccounts[idx];
+  if (req.account.role === 'partner' && acc.partnerId !== req.account.id) return res.status(403).json({ ok: false, error: 'Haq nahi hai' });
+  db.emailAccounts.splice(idx, 1);
+  logAudit(db, req.account, 'EMAIL_DISCONNECTED', acc.user);
+  writeDb(db);
+  res.json({ ok: true, disconnected: acc.id });
 });
 
 // ---------- Sandbox simulate (sirf test; apne order ke liye) ----------

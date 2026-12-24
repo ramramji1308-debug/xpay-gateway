@@ -47,6 +47,18 @@ public class Sender {
                 if (code == 200) {
                     if (path.contains("sms")) Store.bump(appCtx, "smsProcessed");
                     else if (path.contains("notification")) Store.bump(appCtx, "notificationsProcessed");
+                    // Server response se matched/duplicate gino
+                    try {
+                        java.io.InputStream in = conn.getInputStream();
+                        StringBuilder sb = new StringBuilder();
+                        byte[] buf = new byte[2048]; int n;
+                        while ((n = in.read(buf)) > 0) sb.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+                        JSONObject resp = new JSONObject(sb.toString());
+                        if (resp.optBoolean("matched")) Store.bump(appCtx, "matched");
+                        else if (resp.optBoolean("duplicate")) Store.bump(appCtx, "duplicates");
+                    } catch (Exception ignored) { }
+                } else {
+                    Store.bump(appCtx, "errors");
                 }
                 Store.log(appCtx, (code == 200 ? "OK " : "FAIL(" + code + ") ") + path + " " + body.toString().substring(0, Math.min(90, body.length())));
                 Log.i("XPAYCapture", path + " -> " + code);

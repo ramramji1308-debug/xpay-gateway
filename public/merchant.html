@@ -24,6 +24,7 @@
   .stat:nth-child(3){background:linear-gradient(135deg,#16a34a,#4ade80)}
   .stat:nth-child(4){background:linear-gradient(135deg,#f59e0b,#f97316)}
   .stat:nth-child(5){background:linear-gradient(135deg,#db2777,#f472b6)}
+  .stat:nth-child(6){background:linear-gradient(135deg,#7c3aed,#06b6d4)}
   .stat span{font-size:13px;opacity:.92}.stat b{display:block;font-size:24px;margin-top:4px}
   label{font-size:13px;color:#a5b4cf;display:block}
   input,select{width:100%;margin-top:5px;padding:11px 12px;border-radius:10px;border:1px solid rgba(148,163,184,.4);background:#0f172a;color:#e8ecf8;font-size:15px}
@@ -72,6 +73,12 @@
       <div class="stat"><span>Aaj Ka Collection</span><b id="sToday">—</b></div>
       <div class="stat"><span>Paid Orders</span><b id="sPaid">—</b></div>
       <div class="stat"><span>Pending</span><b id="sPending">—</b></div>
+      <div class="stat"><span>Success Rate</span><b id="sRate">—</b></div>
+    </div>
+
+    <div class="card">
+      <h3>📈 Last 7 Days Collection</h3>
+      <canvas id="dailyChart" width="900" height="260" style="width:100%;height:210px"></canvas>
     </div>
 
     <div class="card" id="payCard">
@@ -124,6 +131,53 @@
       </div>
       <div id="tickets" style="margin-top:10px"></div>
     </div>
+    <div class="card" id="brandCard">
+      <h3>🎨 Meri Branding (White-Label)</h3>
+      <p class="sub">Ye naam, logo aur rang tumhare payment page par dikhega.</p>
+      <div class="row">
+        <label>Brand Name<input id="bName"></label>
+        <label>Primary Color<input id="bColor1" type="color" style="height:46px;padding:4px"></label>
+        <label>Secondary Color<input id="bColor2" type="color" style="height:46px;padding:4px"></label>
+        <label>Support Email<input id="bSupportEmail"></label>
+        <label>Support Phone<input id="bSupportPhone"></label>
+        <label>Custom Domain (display)<input id="bDomain" placeholder="pay.merishop.com"></label>
+      </div>
+      <div class="row" style="margin-top:10px;align-items:center">
+        <img id="bLogoPreview" style="height:52px;border-radius:10px;background:#fff;padding:4px;display:none" alt="logo">
+        <label style="flex:0 1 auto">Logo Upload<input id="bLogoFile" type="file" accept="image/png,image/jpeg,image/webp"></label>
+        <button id="saveBrand">💾 Branding Save</button>
+      </div>
+      <div id="brandMsg" class="okmsg"></div>
+    </div>
+
+    <div class="card" id="emailCard">
+      <h3>📧 Email Connection (Gmail IMAP)</h3>
+      <p class="sub">Apna Gmail App Password dalo (Google Account → App passwords se banao). Server INBOX + Spam (chaaho to) check karke payment emails se match karega. Email kabhi delete/move nahi hoga.</p>
+      <div class="row">
+        <label>Gmail ID<input id="emUser" type="email"></label>
+        <label>App Password<input id="emPass" type="password"></label>
+        <label class="chk" style="flex:0 1 auto"><input id="emSpam" type="checkbox" checked style="width:auto;margin:0"> Spam folder bhi check karo</label>
+        <button id="emConnect">Connect Karo</button>
+      </div>
+      <div id="emList" style="margin-top:10px"></div>
+      <div id="emMsg" class="okmsg"></div>
+    </div>
+
+    <div class="card">
+      <h3>📜 Logs &amp; Security</h3>
+      <div class="row" style="align-items:flex-start">
+        <div style="flex:1;min-width:240px"><b>API Logs</b><div id="apiLogsList" class="sub" style="margin-top:6px">Loading…</div></div>
+        <div style="flex:1;min-width:240px"><b>Webhook Logs</b><div id="whLogsList" class="sub" style="margin-top:6px">Loading…</div></div>
+        <div style="flex:1;min-width:240px"><b>Login History</b><div id="loginHistList" class="sub" style="margin-top:6px">Loading…</div></div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <label>Purana Password<input id="pwCurrent" type="password"></label>
+        <label>Naya Password<input id="pwNew" type="password"></label>
+        <button id="changePwBtn">Password Badlo</button>
+      </div>
+      <div id="pwMsg" class="okmsg"></div>
+    </div>
+
     <button class="sec" id="logoutBtn">Logout</button>
   </div>
 </div>
@@ -148,6 +202,13 @@ async function enter() {
     document.documentElement.style.setProperty('--p2', st.secondaryColor || '#9333ea');
     if (st.callbackUrl) $('setCallback').value = st.callbackUrl;
     if (st.allowedIps) $('setIps').value = st.allowedIps;
+    if (st.brandName) $('bName').value = st.brandName;
+    if (st.primaryColor) $('bColor1').value = st.primaryColor;
+    if (st.secondaryColor) $('bColor2').value = st.secondaryColor;
+    if (st.supportEmail) $('bSupportEmail').value = st.supportEmail;
+    if (st.supportPhone) $('bSupportPhone').value = st.supportPhone;
+    if (st.customDomain) $('bDomain').value = st.customDomain;
+    if (st.logoImage) { $('bLogoPreview').src = st.logoImage; $('bLogoPreview').style.display = ''; browserLogo = st.logoImage; }
     const perms = st.permissions || {};
     const hide = (id, key) => { if (perms[key] === false) $(id).classList.add('hidden'); };
     hide('payCard', 'createOrder');
@@ -187,12 +248,14 @@ async function loadAll() {
     fetch('/api/orders', { headers: H() }), fetch('/api/devices', { headers: H() }), fetch('/api/tickets', { headers: H() })]);
   if (bal.ok) $('sBalance').textContent = '₹' + (await bal.json()).balance;
   if (stats.ok) { const s = await stats.json(); $('sTotal').textContent = '₹' + s.totalCollected; $('sToday').textContent = '₹' + s.collectedToday; $('sPaid').textContent = s.paidCount; $('sPending').textContent = s.pendingCount; }
+  drawChart();
   if (orders.ok) { const o = await orders.json();
-    $('orders').innerHTML = o.orders.map(x => `<tr><td>${esc(x.orderId)}</td><td>₹${x.amount}</td><td class="${x.status}">${x.status}</td><td>${esc(x.transactionId || '—')}</td><td>${esc((x.createdAt||'').slice(0,19).replace('T',' '))}</td></tr>`).join('') || '<tr><td colspan="5">Koi order nahi</td></tr>'; }
+    $('orders').innerHTML = o.orders.map(x => `<tr><td>${esc(x.orderId)}</td><td>₹${x.amount}</td><td class="${x.status}">${x.status}</td><td>${esc(x.transactionId || '—')}</td><td>${esc((x.createdAt||'').slice(0,19).replace('T',' '))} <a href="/invoice/${x.orderId}" target="_blank" style="color:#7dd3fc">Invoice</a></td></tr>`).join('') || '<tr><td colspan="5">Koi order nahi</td></tr>'; }
   if (devs.ok) { const d = await devs.json();
     $('devices').innerHTML = d.devices.length ? d.devices.map(x => `<div>📱 ${esc(x.name)} — ${x.revoked ? '🔴 Revoked' : '🟢 Active'} · SMS ${x.smsProcessed} · Notif ${x.notificationsProcessed} · Email ${x.emailsProcessed} · Last sync ${esc(x.lastSyncAt || 'kabhi nahi')}</div>`).join('') : '<p class="sub">Koi device register nahi. Capture APK me Register Device dabao.</p>'; }
   if (tickets.ok) { const t = await tickets.json();
     $('tickets').innerHTML = t.tickets.map(x => `<div>🎫 <b>${esc(x.subject)}</b> [${esc(x.status)}]<br><span style="color:#a5b4cf">${esc(x.message)}${x.reply ? '<br>↩ Reply: ' + esc(x.reply) : ''}</span></div>`).join(''); }
+  loadEmailAccounts(); loadLogs();
   const keysR = await fetch('/api/api-keys', { headers: H() });
   if (keysR.ok) { const k = await keysR.json();
     $('apiKeys').innerHTML = `<div>API Key: <code>${esc(k.apiKey || '—')}</code></div><div style="margin-top:6px">API Secret: <code>${esc(k.apiSecret || '—')}</code></div><p class="sub" style="margin-top:6px">${esc(k.webhookSecretHint || k.note || '')}</p>`; }
@@ -231,6 +294,67 @@ $('sendTicket').onclick = async () => {
   const j = await (await fetch('/api/tickets', { method: 'POST', headers: H(), body: JSON.stringify({ subject: $('tSubject').value, message: $('tMessage').value }) })).json();
   if (j.ok) { $('tSubject').value = ''; $('tMessage').value = ''; loadAll(); }
 };
+let browserLogo = null;
+$('bLogoFile').onchange = () => { const f = $('bLogoFile').files[0]; if (!f) return;
+  const r = new FileReader(); r.onload = () => { browserLogo = r.result; $('bLogoPreview').src = browserLogo; $('bLogoPreview').style.display = ''; }; r.readAsDataURL(f); };
+$('saveBrand').onclick = async () => {
+  const j = await (await fetch('/api/settings', { method: 'PUT', headers: H(), body: JSON.stringify({
+    brandName: $('bName').value.trim(), primaryColor: $('bColor1').value, secondaryColor: $('bColor2').value,
+    supportEmail: $('bSupportEmail').value.trim(), supportPhone: $('bSupportPhone').value.trim(), customDomain: $('bDomain').value.trim(),
+    logoImage: browserLogo }) })).json();
+  $('brandMsg').textContent = j.ok ? '✅ Branding save! Payment page par dikhega.' : '❌ ' + j.error;
+  if (j.ok) enter();
+};
+async function loadEmailAccounts() {
+  const r = await fetch('/api/email-accounts', { headers: H() }); if (!r.ok) return;
+  const j = await r.json();
+  $('emList').innerHTML = (j.accounts || []).map(a => `<div>📧 ${esc(a.user)} · Spam ${a.syncSpam ? '✅' : '❌'} · ${esc(a.status)} · Last sync ${esc(a.lastSyncAt || '—')}
+    <button class="sec" style="padding:4px 9px;font-size:12px" onclick="emToggle('${a.id}',${a.syncSpam})">Spam ${a.syncSpam ? 'Band' : 'On'}</button>
+    <button class="sec" style="padding:4px 9px;font-size:12px" onclick="emDisconnect('${a.id}')">Disconnect</button></div>`).join('') || '<p class="sub">Koi email connect nahi hai.</p>';
+}
+window.emToggle = async (id, cur) => { await fetch('/api/email-accounts/' + id, { method: 'PUT', headers: H(), body: JSON.stringify({ syncSpam: !cur }) }); loadEmailAccounts(); };
+window.emDisconnect = async id => { if (confirm('Email disconnect kar dein?')) { await fetch('/api/email-accounts/' + id, { method: 'DELETE', headers: H() }); loadEmailAccounts(); } };
+$('emConnect').onclick = async () => {
+  const r = await fetch('/api/email-accounts', { method: 'POST', headers: H(), body: JSON.stringify({ user: $('emUser').value.trim(), appPassword: $('emPass').value, syncSpam: $('emSpam').checked }) });
+  const j = await r.json();
+  $('emMsg').style.color = r.ok ? '#4ade80' : '#f87171';
+  $('emMsg').textContent = r.ok ? '✅ Email connect ho gaya — server sync shuru karega.' : '❌ ' + j.error;
+  if (r.ok) { $('emPass').value = ''; loadEmailAccounts(); }
+};
+async function loadLogs() {
+  const [a, w, l] = await Promise.all([fetch('/api/api-logs', { headers: H() }), fetch('/api/webhook-logs', { headers: H() }), fetch('/api/auth/login-history', { headers: H() })]);
+  if (a.ok) { const j = await a.json(); $('apiLogsList').innerHTML = (j.logs || []).slice(0, 8).map(x => `${esc(x.method)} ${esc(x.path)} → ${x.status}`).join('<br>') || 'Koi log nahi'; }
+  if (w.ok) { const j = await w.json(); $('whLogsList').innerHTML = (j.logs || []).slice(0, 8).map(x => `${esc(x.orderId)} · ${x.delivered ? '✅ delivered' : '❌ fail'} (${x.attempts} try)`).join('<br>') || 'Koi webhook log nahi'; }
+  if (l.ok) { const j = await l.json(); $('loginHistList').innerHTML = (j.history || []).slice(0, 8).map(x => `${esc(x.at.slice(0,19).replace('T',' '))} · ${x.success ? '✅' : '❌'} · ${esc(x.ip || '')}`).join('<br>') || 'Koi login record nahi'; }
+}
+$('changePwBtn').onclick = async () => {
+  const r = await fetch('/api/auth/change-password', { method: 'POST', headers: H(), body: JSON.stringify({ currentPassword: $('pwCurrent').value, newPassword: $('pwNew').value }) });
+  const j = await r.json();
+  $('pwMsg').style.color = r.ok ? '#4ade80' : '#f87171';
+  $('pwMsg').textContent = r.ok ? '✅ Password badal gaya — agle login par naya use karo.' : '❌ ' + j.error;
+};
+async function drawChart() {
+  try {
+    const j = await (await fetch('/api/analytics/daily?days=7', { headers: H() })).json();
+    if (!j.ok) return;
+    $('sRate').textContent = j.successRate + '%';
+    const cv = $('dailyChart'); if (!cv) return;
+    const ctx = cv.getContext('2d'); const W = cv.width, Hh = cv.height, pad = 44;
+    ctx.clearRect(0, 0, W, Hh);
+    const max = Math.max(...j.days.map(d => d.amount), 1);
+    const bw = (W - pad * 2) / j.days.length;
+    const grad = ctx.createLinearGradient(0, 0, 0, Hh); grad.addColorStop(0, '#818cf8'); grad.addColorStop(1, '#22d3ee');
+    ctx.strokeStyle = 'rgba(148,163,184,.3)'; ctx.fillStyle = '#94a3b8'; ctx.font = '12px sans-serif';
+    for (let g = 0; g <= 4; g++) { const y = pad + (Hh - pad * 2) * g / 4; ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke(); }
+    j.days.forEach((d, i) => {
+      const bh = (Hh - pad * 2) * (d.amount / max);
+      const x = pad + i * bw + bw * 0.18, y = Hh - pad - bh;
+      ctx.fillStyle = grad; ctx.beginPath(); ctx.roundRect(x, y, bw * 0.64, Math.max(bh, 3), 8); ctx.fill();
+      ctx.fillStyle = '#a5b4cf'; ctx.textAlign = 'center'; ctx.fillText(d.date.slice(5), pad + i * bw + bw / 2, Hh - pad + 18);
+      if (d.amount > 0) { ctx.fillStyle = '#e2e8f0'; ctx.fillText('₹' + d.amount, pad + i * bw + bw / 2, y - 8); }
+    });
+  } catch(e) {}
+}
 </script>
 </body>
 </html>

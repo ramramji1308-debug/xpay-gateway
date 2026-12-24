@@ -24,7 +24,7 @@ function stripHtml(html) {
     .trim();
 }
 
-export async function pollGmailOnce({ user, pass, expiryMinutes = 15 }) {
+export async function pollGmailOnce({ user, pass, expiryMinutes = 15, folders = FOLDERS_TO_CHECK, accountId = null }) {
   const client = new ImapFlow({
     host: 'imap.gmail.com',
     port: 993,
@@ -42,7 +42,8 @@ export async function pollGmailOnce({ user, pass, expiryMinutes = 15 }) {
     if (!Array.isArray(db.processedEmailIds)) db.processedEmailIds = [];
     let dbChanged = expireOldOrders(db, expiryMinutes);
 
-    for (const folder of FOLDERS_TO_CHECK) {
+    let scanned = 0;
+    for (const folder of folders) {
       let lock;
       try {
         lock = await client.getMailboxLock(folder);
@@ -57,6 +58,7 @@ export async function pollGmailOnce({ user, pass, expiryMinutes = 15 }) {
         for await (const msg of client.fetch(recentUids, { envelope: true, source: true })) {
           const msgId = msg.envelope?.messageId || `${folder}:${msg.uid}`;
           if (db.processedEmailIds.includes(msgId)) continue;
+          scanned++;
 
           const subject = msg.envelope?.subject || '';
           const rawSource = msg.source ? msg.source.toString('utf8') : '';
@@ -111,6 +113,10 @@ export async function pollGmailOnce({ user, pass, expiryMinutes = 15 }) {
 
     const pendingCallbacks = db._pendingCallbacks || [];
     delete db._pendingCallbacks;
+    if (accountId) {
+      const acc = (db.emailAccounts || []).find((a) => a.id === accountId);
+      if (acc) { acc.lastSyncAt = new Date().toISOString(); acc.scanned = (acc.scanned || 0) + scanned; acc.matched = (acc.matched || 0) + matchedCount; acc.status = 'connected'; dbChanged = true; }
+    }
     if (dbChanged) {
       writeDb(db);
     }
@@ -127,23 +133,28 @@ export async function pollGmailOnce({ user, pass, expiryMinutes = 15 }) {
 }
 
 export function startEmailPoller({ expiryMinutes = 15 } = {}) {
-  const user = process.env.GMAIL_USER;
-  const pass = process.env.GMAIL_APP_PASSWORD;
   const intervalSec = Number(process.env.EMAIL_POLL_SECONDS) || 15;
-
-  if (!user || !pass) {
-    console.log('Email poller disabled (GMAIL_USER / GMAIL_APP_PASSWORD not set)');
-    return;
-  }
-
-  console.log(`Email poller enabled for ${user} (checking Spam & INBOX every ${intervalSec}s)`);
 
   let running = false;
   const run = async () => {
     if (running) return;
     running = true;
     try {
-      await pollGmailOnce({ user, pass, expiryMinutes });
+      // 1) Master env account (purana tareeka)
+      const user = process.env.GMAIL_USER;
+      const pass = process.env.GMAIL_APP_PASSWORD;
+      if (user && pass) {
+        await pollGmailOnce({ user, pass, expiryMinutes }).catch((e) => console.error('Email poller (master) error:', e.message));
+        dbChangedNote();
+      }
+      // 2) Per-merchant email accounts (merchant panel se jude hue)
+      const db = readDb();
+      for (const acc of db.emailAccounts || []) {
+        if (acc.status === 'disconnected' || !acc.user || !acc.appPassword) continue;
+        const folders = acc.syncSpam === false ? ['INBOX'] : FOLDERS_TO_CHECK;
+        await pollGmailOnce({ user: acc.user, pass: acc.appPassword, expiryMinutes, folders, accountId: acc.id })
+          .catch((e) => console.error(`Email poller (${acc.user}) error:`, e.message));
+      }
     } catch (err) {
       console.error('Email poller error:', err.message);
     } finally {
@@ -151,6 +162,9 @@ export function startEmailPoller({ expiryMinutes = 15 } = {}) {
     }
   };
 
+  console.log(`Email poller chalega har ${intervalSec}s (master env + merchant accounts)`);
   run();
   setInterval(run, intervalSec * 1000);
 }
+
+function dbChangedNote() { /* master account writes happen inside pollGmailOnce */ }

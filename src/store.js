@@ -19,6 +19,8 @@ const DEFAULT_DB = {
   webhookLogs: [],
   auditLogs: [],
   tickets: [],
+  emailAccounts: [],
+  loginHistory: [],
 };
 
 function ensureDb() {
@@ -48,6 +50,8 @@ export function readDb() {
     db.webhookLogs ||= [];
     db.auditLogs ||= [];
     db.tickets ||= [];
+    db.emailAccounts ||= [];
+    db.loginHistory ||= [];
     return db;
   } catch {
     return { ...DEFAULT_DB };
@@ -74,6 +78,7 @@ export function expireOldOrders(db, expiryMinutes = 5) {
 }
 
 function recordPaymentLedger(db, order, transaction) {
+  if (transaction.utr) order.utr = transaction.utr;
   order.verificationStatus = 'EVIDENCE_MATCHED';
   if (order.bankConfirmed === undefined) order.bankConfirmed = false;
   if (order.ledgerRecorded) return;

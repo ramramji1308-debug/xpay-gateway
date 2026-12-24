@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>XPAY Invoice</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;background:#f1f5f9;color:#0f172a}
+  .sheet{max-width:640px;margin:28px auto;background:#fff;border-radius:16px;padding:28px;box-shadow:0 10px 40px rgba(15,23,42,.12)}
+  .head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #e2e8f0;padding-bottom:16px}
+  .brand{font-size:24px;font-weight:800}
+  table{width:100%;border-collapse:collapse;margin-top:18px}
+  td{padding:10px 4px;border-bottom:1px solid #eef2f7;font-size:15px}
+  td:first-child{color:#64748b;width:42%}
+  .amt{font-size:30px;font-weight:800;text-align:right}
+  .paid{color:#15803d;font-weight:800}
+  button{background:#4f46e5;color:#fff;border:0;padding:11px 18px;border-radius:10px;font-weight:700;cursor:pointer;margin-top:18px}
+  @media print{button{display:none} body{background:#fff} .sheet{box-shadow:none;margin:0}}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="head">
+    <div>
+      <img id="logo" style="height:44px;display:none" alt="">
+      <div class="brand" id="brand">XPAY Invoice</div>
+      <div style="color:#64748b;font-size:13px" id="support"></div>
+    </div>
+    <div class="amt" id="amount">₹—</div>
+  </div>
+  <table>
+    <tr><td>Order ID</td><td id="oid">—</td></tr>
+    <tr><td>Merchant Order ID</td><td id="moid">—</td></tr>
+    <tr><td>Status</td><td id="status">—</td></tr>
+    <tr><td>Transaction ID</td><td id="txid">—</td></tr>
+    <tr><td>UTR / Reference</td><td id="utr">—</td></tr>
+    <tr><td>Created</td><td id="created">—</td></tr>
+    <tr><td>Paid At</td><td id="paidAt">—</td></tr>
+    <tr><td>Payment Method</td><td>UPI</td></tr>
+  </table>
+  <p style="color:#64748b;font-size:13px">Ye invoice XPAY gateway dwara banaya gaya payment record hai. Asli bank/PSP confirmation alag se verified hoti hai.</p>
+  <button onclick="window.print()">🖨 Print / PDF Save Karo</button>
+</div>
+<script>
+const orderId = location.pathname.split('/').pop();
+const $ = id => document.getElementById(id);
+(async () => {
+  const cfg = await (await fetch('/api/config?orderId=' + encodeURIComponent(orderId))).json();
+  $('brand').textContent = cfg.brandName || cfg.businessName || 'XPAY Invoice';
+  document.title = (cfg.brandName || 'XPAY') + ' Invoice — ' + orderId;
+  if (cfg.logoImage) { const im = $('logo'); im.src = cfg.logoImage; im.style.display = ''; }
+  if (cfg.supportEmail || cfg.supportPhone) $('support').textContent = [cfg.supportEmail, cfg.supportPhone].filter(Boolean).join(' · ');
+  const o = await (await fetch('/api/orders/' + orderId)).json();
+  $('amount').textContent = '₹' + Number(o.amount).toFixed(2);
+  $('oid').textContent = o.orderId;
+  $('moid').textContent = o.merchantOrderId || '—';
+  $('status').innerHTML = o.paid ? '<span class="paid">✅ PAID</span>' : o.status;
+  $('txid').textContent = o.transactionId || '—';
+  $('utr').textContent = o.utr || '—';
+  $('created').textContent = o.createdAt ? new Date(o.createdAt).toLocaleString('en-IN') : '—';
+  $('paidAt').textContent = o.paidAt ? new Date(o.paidAt).toLocaleString('en-IN') : '—';
+})();
+</script>
+</body>
+</html>

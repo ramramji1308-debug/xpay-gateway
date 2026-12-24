@@ -166,6 +166,10 @@ public class MainActivity extends Activity {
                 "Sync: " + (Store.syncEnabled(this) ? "▶ CHALU" : "⏸ BAND") + "\n" +
                 "Device: " + (devId.isEmpty() ? "❌ register nahi hua" : "✅ " + devId) + "\n" +
                 "SMS bheje: " + Store.counter(this, "smsProcessed") +
-                " · Notifications bheje: " + Store.counter(this, "notificationsProcessed"));
+                " · Notifications bheje: " + Store.counter(this, "notificationsProcessed") + "\n" +
+                "Matched payments: " + Store.counter(this, "matched") +
+                " · Duplicates: " + Store.counter(this, "duplicates") +
+                " · Errors: " + Store.counter(this, "errors") + "\n" +
+                "Email: server Gmail poller (INBOX + Spam) — merchant panel se connect karo");
     }
 }
