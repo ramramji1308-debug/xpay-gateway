@@ -20,11 +20,16 @@ public class Store {
     }
 
     public static String apiKey(Context ctx) {
-        return prefs(ctx).getString("apiKey", "").trim();
+        return Crypto.decrypt(prefs(ctx).getString("apiKey", "")).trim();
     }
 
     public static void save(Context ctx, String url, String key) {
-        prefs(ctx).edit().putString("serverUrl", url.trim()).putString("apiKey", key.trim()).apply();
+        prefs(ctx).edit().putString("serverUrl", url.trim()).putString("apiKey", Crypto.encrypt(key.trim())).apply();
+    }
+
+    /** Register ke baad API key device se hata do — aage sirf device token chalega. */
+    public static void clearApiKey(Context ctx) {
+        prefs(ctx).edit().remove("apiKey").apply();
     }
 
     public static synchronized void log(Context ctx, String line) {
@@ -47,11 +52,24 @@ public class Store {
     }
 
     public static String deviceToken(Context ctx) {
-        return prefs(ctx).getString("deviceToken", "").trim();
+        return Crypto.decrypt(prefs(ctx).getString("deviceToken", "")).trim();
     }
 
     public static void saveDevice(Context ctx, String id, String token) {
-        prefs(ctx).edit().putString("deviceId", id).putString("deviceToken", token).apply();
+        prefs(ctx).edit().putString("deviceId", id).putString("deviceToken", Crypto.encrypt(token)).apply();
+    }
+
+    public static void clearDevice(Context ctx) {
+        prefs(ctx).edit().remove("deviceToken").apply();
+    }
+
+    /** Error-only log filter ke liye flag */
+    public static boolean errorsOnly(Context ctx) {
+        return prefs(ctx).getBoolean("errorsOnly", false);
+    }
+
+    public static void setErrorsOnly(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean("errorsOnly", v).apply();
     }
 
     public static boolean syncEnabled(Context ctx) {
@@ -89,6 +107,15 @@ public class Store {
     }
 
     public static String logs(Context ctx) {
-        return prefs(ctx).getString("logs", "Abhi tak koi event nahi. Pehle Server URL + API Key save karo, SMS/Notification permission do, phir koi payment test karo.");
+        String all = prefs(ctx).getString("logs", "Abhi tak koi event nahi. Pehle Server URL + API Key save karo, SMS/Notification permission do, phir koi payment test karo.");
+        if (!errorsOnly(ctx)) return all;
+        StringBuilder sb = new StringBuilder();
+        for (String line : all.split("\n")) {
+            if (line.contains("ERROR") || line.contains("FAIL")) {
+                if (sb.length() > 0) sb.append("\n");
+                sb.append(line);
+            }
+        }
+        return sb.length() == 0 ? "Koi error log nahi hai ✅" : sb.toString();
     }
 }

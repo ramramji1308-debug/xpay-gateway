@@ -79,6 +79,7 @@ export function expireOldOrders(db, expiryMinutes = 5) {
   for (const order of db.orders) {
     if (order.status === 'PENDING' && now - new Date(order.createdAt).getTime() > cutoff) {
       order.status = 'EXPIRED';
+      order.txStatus = 'EXPIRED';
       changed = true;
     }
   }
@@ -88,6 +89,11 @@ export function expireOldOrders(db, expiryMinutes = 5) {
 function recordPaymentLedger(db, order, transaction) {
   if (transaction.utr) order.utr = transaction.utr;
   order.verificationStatus = 'EVIDENCE_MATCHED';
+  // Weak evidence: na UTR, na session-id (orderId) raw me -> sahi-match par bhi Manual Review
+  const rawUpper = (transaction.raw || '').toUpperCase();
+  const hasSessionId = rawUpper.includes(order.orderId);
+  order.evidenceStrength = transaction.utr && hasSessionId ? 'STRONG' : (transaction.utr || hasSessionId ? 'MEDIUM' : 'WEAK');
+  order.txStatus = order.evidenceStrength === 'WEAK' ? 'MANUAL_REVIEW' : 'EVIDENCE_RECEIVED';
   if (order.bankConfirmed === undefined) order.bankConfirmed = false;
   if (order.ledgerRecorded) return;
   order.ledgerRecorded = true;
@@ -118,6 +124,12 @@ export function matchOrderForTransaction(db, transaction) {
   const amt = transaction.amount;
   const rawUpper = (transaction.raw || '').toUpperCase();
 
+  const timeOk = (o) => {
+    const txTime = new Date(transaction.receivedAt || Date.now()).getTime();
+    const created = new Date(o.createdAt).getTime();
+    return txTime >= created - 2 * 60 * 1000; // evidence order se pehle (15m) ka ho to dusra payment hai
+  };
+
   // Priority 1: Direct session/orderId match if UPI note (tn) appeared in notification/email
   const idMatch = rawUpper.match(/(?:FAM|XPAY)_[A-F0-9]{8}/);
   if (idMatch) {
@@ -125,7 +137,7 @@ export function matchOrderForTransaction(db, transaction) {
       (o) =>
         o.orderId === idMatch[0] &&
         (o.status === 'PENDING' || o.status === 'EXPIRED') &&
-        Math.abs(o.amount - amt) < 0.01
+        Math.abs(o.amount - amt) < 0.01 && timeOk(o)
     );
     if (directOrder) {
       directOrder.latePayment = directOrder.status === 'EXPIRED';
@@ -141,7 +153,7 @@ export function matchOrderForTransaction(db, transaction) {
   // Priority 2: Match oldest PENDING order with exact amount
   const pendingOrder = [...db.orders]
     .reverse()
-    .find((o) => o.status === 'PENDING' && Math.abs(o.amount - amt) < 0.01);
+    .find((o) => o.status === 'PENDING' && Math.abs(o.amount - amt) < 0.01 && timeOk(o));
 
   if (pendingOrder) {
     pendingOrder.status = 'PAID';
@@ -157,7 +169,7 @@ export function matchOrderForTransaction(db, transaction) {
   const expiredOrder = db.orders.find(
     (o) =>
       o.status === 'EXPIRED' &&
-      Math.abs(o.amount - amt) < 0.01 &&
+      Math.abs(o.amount - amt) < 0.01 && timeOk(o) &&
       new Date(o.createdAt).getTime() >= lateCutoff
   );
 

@@ -21,6 +21,8 @@ public class MainActivity extends Activity {
 
     private EditText urlField, keyField;
     private TextView logView, statusView;
+    private String backendStatus = "…check ho raha hai";
+    private String emailStatusLine = "…check ho raha hai";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -217,6 +219,15 @@ public class MainActivity extends Activity {
         }).start());
         root.addView(healthBtn);
 
+        Button errToggle = new Button(this);
+        errToggle.setText(Store.errorsOnly(this) ? "📋 Poori Log Dikhao" : "🚨 Sirf Error Logs Dikhao");
+        errToggle.setOnClickListener(v -> {
+            Store.setErrorsOnly(this, !Store.errorsOnly(this));
+            errToggle.setText(Store.errorsOnly(this) ? "📋 Poori Log Dikhao" : "🚨 Sirf Error Logs Dikhao");
+            refreshStatus();
+        });
+        root.addView(errToggle);
+
         TextView logTitle = new TextView(this);
         logTitle.setText("\nRecent Events:");
         logTitle.setTypeface(logTitle.getTypeface(), android.graphics.Typeface.BOLD);
@@ -239,6 +250,31 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshStatus();
+        checkBackendAndEmail();
+    }
+
+    private void checkBackendAndEmail() {
+        new Thread(() -> {
+            String h = Sender.getJson(this, "/health");
+            backendStatus = h != null ? "✅ Connected" : "❌ Nahi mila (URL/internet check karo)";
+            String em = Sender.getJson(this, "/api/email-accounts");
+            try {
+                if (em == null) {
+                    emailStatusLine = "❌ Server se jawab nahi";
+                } else {
+                    org.json.JSONArray arr = new org.json.JSONObject(em).optJSONArray("accounts");
+                    if (arr == null || arr.length() == 0) {
+                        emailStatusLine = "⚪ Koi email connect nahi";
+                    } else {
+                        org.json.JSONObject a = arr.optJSONObject(0);
+                        emailStatusLine = "✅ " + a.optString("user") + " · Inbox sync ON · Spam " + (a.optBoolean("syncSpam") ? "ON" : "OFF")
+                                + " · Last sync " + a.optString("lastSyncAt", "—")
+                                + " · Emails processed " + a.optInt("scanned", 0);
+                    }
+                }
+            } catch (Exception e) { emailStatusLine = "❌ " + e.getMessage(); }
+            runOnUiThread(this::refreshStatus);
+        }).start();
     }
 
     private void refreshEmailStatus(TextView target) {
@@ -272,6 +308,8 @@ public class MainActivity extends Activity {
         String url = Store.serverUrl(this);
         String devId = Store.deviceId(this);
         statusView.setText(
+                "Device Connection: " + (devId.isEmpty() ? "❌ register nahi hua" : "✅ " + devId) + "\n" +
+                "Backend Connection: " + backendStatus + "\n" +
                 "Server: " + (url.isEmpty() ? "❌ set nahi hai" : "✅ " + url) + "\n" +
                 "SMS permission: " + (smsOk ? "✅" : "❌ nahi di") + "\n" +
                 "Notification access: " + (notifOk ? "✅" : "❌ nahi di") + "\n" +
@@ -283,6 +321,7 @@ public class MainActivity extends Activity {
                 " · Duplicates: " + Store.counter(this, "duplicates") +
                 " · Errors: " + Store.counter(this, "errors") + "\n" +
                 "Last sync: " + (Store.lastSyncAt(this) == 0 ? "kabhi nahi" : new java.util.Date(Store.lastSyncAt(this)).toString()) + "\n" +
-                "Email: neeche connected account (server INBOX + Spam sync)");
+                "Email Connection: " + emailStatusLine + "\n" +
+                "Unmatched Evidence: " + Store.counter(this, "unmatched"));
     }
 }

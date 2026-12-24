@@ -300,6 +300,7 @@ function addAlert(db, { type, partnerId, ref, detail }) {
 
 function flagSuspicious(db, order, reason) {
   order.suspicious = true;
+  if (!order.bankConfirmed) order.txStatus = 'MANUAL_REVIEW';
   order.suspiciousReasons = [...new Set([...(order.suspiciousReasons || []), reason])];
   addAlert(db, { type: 'SUSPICIOUS_ORDER', partnerId: order.partnerId || 'master', ref: order.orderId, detail: `${reason} · ₹${order.amount}` });
 }
@@ -716,6 +717,8 @@ app.post('/api/orders', requireAuth, requirePermission('createOrder'), (req, res
     note: tn,
     metadata,
     status: 'PENDING',
+    txStatus: 'PENDING',
+    verificationStatus: 'CREATED',
     latePayment: false,
     upiLink: `upi://pay?${upiParams.toString()}`,
     createdAt: new Date(createdAtMs).toISOString(),
@@ -790,6 +793,7 @@ app.get('/api/orders/:orderId', (req, res) => {
     orderId: order.orderId,
     sessionId: order.sessionId || order.orderId,
     status: order.status,
+    txStatus: order.txStatus || (order.status === 'PAID' ? (order.bankConfirmed ? 'SUCCESS' : 'EVIDENCE_RECEIVED') : order.status === 'EXPIRED' ? 'EXPIRED' : order.status === 'CANCELLED' ? 'FAILED' : 'PENDING'),
     paid: order.status === 'PAID',
     latePayment: Boolean(order.latePayment),
     baseAmount: order.baseAmount ?? order.amount,
@@ -803,6 +807,9 @@ app.get('/api/orders/:orderId', (req, res) => {
     partnerId: order.partnerId || 'master',
     paymentMethod: 'UPI',
     verificationStatus: order.verificationStatus || null,
+    evidenceStrength: order.evidenceStrength || null,
+    suspicious: Boolean(order.suspicious),
+    suspiciousReasons: order.suspiciousReasons || [],
     bankConfirmed: Boolean(order.bankConfirmed),
     feeCharged: order.feeCharged ?? null,
     refundedAmount: order.refundedAmount || 0,
@@ -822,6 +829,7 @@ app.post('/api/orders/:orderId/cancel', (req, res) => {
   }
 
   order.status = 'CANCELLED';
+  order.txStatus = 'FAILED';
   order.cancelledAt = new Date().toISOString();
   writeDb(db);
 
@@ -1182,6 +1190,7 @@ app.post('/api/refunds', requireAuth, requirePermission('refunds'), (req, res) =
     status: 'REQUESTED', createdAt: new Date().toISOString(),
   };
   db.refunds.unshift(refund);
+  order.txStatus = 'REFUND_PENDING';
   logAudit(db, req.account, 'REFUND_REQUESTED', `${refund.id} ${orderId} Rs${amt}`);
   writeDb(db);
   res.status(201).json({ ok: true, refund, note: 'Master approve karega; asli refund bank/PSP se hoga, yahan sirf record + ledger entry banege.' });
@@ -1201,7 +1210,10 @@ app.put('/api/refunds/:id', requireAuth, requireAdminPerm('finance'), (req, res)
       orderId: refund.orderId, type: 'REFUND', amount: -refund.amount, fee: 0, utr: null, createdAt: new Date().toISOString(),
     });
     const order = db.orders.find((o) => o.orderId === refund.orderId);
-    if (order) order.refundedAmount = Math.round(((order.refundedAmount || 0) + refund.amount) * 100) / 100;
+    if (order) {
+      order.refundedAmount = Math.round(((order.refundedAmount || 0) + refund.amount) * 100) / 100;
+      order.txStatus = order.refundedAmount >= order.amount ? 'REFUNDED' : (order.bankConfirmed ? 'SUCCESS' : 'EVIDENCE_RECEIVED');
+    }
   }
   logAudit(db, req.account, 'REFUND_' + status, refund.id);
   writeDb(db);
@@ -1226,10 +1238,14 @@ app.post('/api/orders/:orderId/confirm-bank', requireAuth, requireAdminPerm('fin
   if (!order) return res.status(404).json({ ok: false, error: 'Order nahi mila' });
   order.bankConfirmed = true;
   order.verificationStatus = 'BANK_CONFIRMED';
+  order.txStatus = 'SUCCESS';
   order.bankConfirmedAt = new Date().toISOString();
   if (req.body?.utr) order.bankUtr = String(req.body.utr);
   logAudit(db, req.account, 'BANK_CONFIRMED', order.orderId);
   writeDb(db);
+  if (order.callbackUrl) {
+    fireEventCallback({ url: order.callbackUrl, secret: callbackSecretFor(order, db), payload: { event: 'payment.confirmed', eventId: `evt_conf_${order.orderId}`, orderId: order.orderId, merchantOrderId: order.merchantOrderId || null, amount: order.amount, utr: order.bankUtr || order.utr || null, txStatus: 'SUCCESS', bankConfirmed: true } }).catch(() => {});
+  }
   res.json({ ok: true, orderId: order.orderId, bankConfirmed: true, verificationStatus: order.verificationStatus });
 });
 

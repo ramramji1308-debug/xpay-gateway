@@ -57,9 +57,14 @@ public class Sender {
                         JSONObject resp = new JSONObject(sb.toString());
                         if (resp.optBoolean("matched")) Store.bump(appCtx, "matched");
                         else if (resp.optBoolean("duplicate")) Store.bump(appCtx, "duplicates");
+                        else if (resp.has("transaction")) Store.bump(appCtx, "unmatched"); // credit mila par order nahi mila
                     } catch (Exception ignored) { }
                 } else {
                     Store.bump(appCtx, "errors");
+                    if (code == 401 || code == 403) {
+                        Store.log(appCtx, "DEVICE DISCONNECTED: server ne mana kar diya (revoked ya galat token). Admin se naya register karo.");
+                        Store.clearDevice(appCtx);
+                    }
                 }
                 Store.log(appCtx, (code == 200 ? "OK " : "FAIL(" + code + ") ") + path + " " + body.toString().substring(0, Math.min(90, body.length())));
                 Log.i("XPAYCapture", path + " -> " + code);
@@ -83,7 +88,8 @@ public class Sender {
                 JSONObject j = new JSONObject(resp);
                 if (j.optBoolean("ok")) {
                     Store.saveDevice(appCtx, j.optString("deviceId"), j.optString("deviceToken"));
-                    Store.log(appCtx, "DEVICE REGISTERED " + j.optString("deviceId"));
+                    Store.clearApiKey(appCtx); // ab sirf device token chalega — API key APK me nahi rakhenge
+                    Store.log(appCtx, "DEVICE REGISTERED " + j.optString("deviceId") + " (API key hata di gayi, device token active)");
                 } else {
                     Store.log(appCtx, "DEVICE REGISTER FAIL: " + resp);
                 }

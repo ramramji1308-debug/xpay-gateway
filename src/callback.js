@@ -36,6 +36,10 @@ export async function firePaymentCallback(order, transaction, secret) {
 
   const payload = {
     event: 'payment.paid',
+    eventId: `evt_${order.orderId}_${transaction?.txId || order.transactionId || ''}`,
+    bankConfirmed: Boolean(order.bankConfirmed),
+    verificationStatus: order.verificationStatus || null,
+    txStatus: order.txStatus || null,
     orderId: order.orderId,
     merchantOrderId: order.merchantOrderId || null,
     status: 'PAID',

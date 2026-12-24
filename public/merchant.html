@@ -339,7 +339,8 @@ window.showDetail = async orderId => {
     ${row('Transaction ID', o.orderId)}${row('Merchant Order ID', o.merchantOrderId)}
     ${row('Amount', '₹' + o.amount)}${row('Base Amount', '₹' + (o.baseAmount ?? o.amount))}
     ${row('UTR / Bank Reference', o.utr)}${row('Gateway Txn ID', o.transactionId)}
-    ${row('Payment Status', o.status)}${row('Verification', o.verificationStatus)}
+    ${row('Payment Status', o.status)}${row('Transaction Status', o.txStatus)}
+    ${row('Verification', o.verificationStatus)}${row('Evidence Strength', o.evidenceStrength)}
     ${row('Bank Confirmed', o.bankConfirmed ? 'Yes' : 'No')}${row('Payment Method', o.paymentMethod || 'UPI')}
     ${row('Merchant ID', o.partnerId)}${row('Fee Charged', o.feeCharged != null ? '₹' + o.feeCharged : '—')}
     ${row('Refunded', o.refundedAmount ? '₹' + o.refundedAmount : '—')}
