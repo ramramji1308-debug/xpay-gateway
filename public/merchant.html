@@ -68,7 +68,8 @@
 
   <div id="app" class="hidden">
     <div class="stats">
-      <div class="stat"><span>Balance (ledger)</span><b id="sBalance">—</b></div>
+      <div class="stat"><span>Total Balance</span><b id="sBalance">—</b></div>
+      <div class="stat"><span>Available Balance</span><b id="sAvailable">—</b></div>
       <div class="stat"><span>Total Collection</span><b id="sTotal">—</b></div>
       <div class="stat"><span>Aaj Ka Collection</span><b id="sToday">—</b></div>
       <div class="stat"><span>Monthly Collection</span><b id="sMonthly">—</b></div>
@@ -89,6 +90,7 @@
       <div class="row">
         <label>Amount (₹)<input id="amt" type="number" min="1" value="100"></label>
         <label>Mera Order ID (optional)<input id="moid" placeholder="SHOP_1001"></label>
+        <label>Expiry (minutes)<input id="mExpiry" type="number" min="1" max="120" placeholder="default 10"></label>
         <button id="createPay">Payment Link Banao</button>
       </div>
       <div id="payResult" style="margin-top:12px"></div>
@@ -122,6 +124,21 @@
       <h3>🔑 API Keys &amp; Webhook</h3>
       <p class="sub">API Secret callback signature ke liye hai. Keys sirf tumhe dikhengi.</p>
       <div id="apiKeys"></div>
+      <div class="row" style="margin-top:10px;align-items:center">
+        <span class="badge" style="background:#14532d;border:1px solid #22c55e;color:#bbf7d0;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:700">🟢 LIVE Environment</span>
+        <a href="/docs" target="_blank"><button class="sec" type="button">📖 API Documentation</button></a>
+        <button class="danger" id="regenCredsBtn" type="button">🔑 Nayi API Key + Secret Banao</button>
+      </div>
+      <div id="regenMsg" class="okmsg"></div>
+      <div style="margin-top:14px"><b>🔔 Notification Preferences</b>
+        <div class="row" style="margin-top:8px">
+          <label class="chk" style="flex:0 1 auto"><input id="npTelegram" type="checkbox" style="width:auto;margin:0"> Telegram alerts</label>
+          <label class="chk" style="flex:0 1 auto"><input id="npEmail" type="checkbox" style="width:auto;margin:0"> Email alerts</label>
+          <label class="chk" style="flex:0 1 auto"><input id="npSms" type="checkbox" style="width:auto;margin:0"> SMS alerts</label>
+          <button class="sec" id="saveNotifyPrefs">Save</button>
+        </div>
+        <div id="npMsg" class="okmsg"></div>
+      </div>
       <div class="row" style="margin-top:12px">
         <label>Callback / Webhook URL<input id="setCallback" placeholder="https://meri-website.com/payment-callback"></label>
         <button id="saveCallback">Save</button>
@@ -169,6 +186,8 @@
       <p class="sub">Ye naam, logo aur rang tumhare payment page par dikhega.</p>
       <div class="row">
         <label>Brand Name<input id="bName"></label>
+        <label>Business Name<input id="bBiz"></label>
+        <label>Legal Name<input id="bLegal"></label>
         <label>Primary Color<input id="bColor1" type="color" style="height:46px;padding:4px"></label>
         <label>Secondary Color<input id="bColor2" type="color" style="height:46px;padding:4px"></label>
         <label>Support Email<input id="bSupportEmail"></label>
@@ -253,6 +272,9 @@ async function enter() {
     if (st.callbackUrl) $('setCallback').value = st.callbackUrl;
     if (st.allowedIps) $('setIps').value = st.allowedIps;
     if (st.brandName) $('bName').value = st.brandName;
+    if (st.businessName) $('bBiz').value = st.businessName;
+    if (st.legalName) $('bLegal').value = st.legalName;
+    if (st.notifyPrefs) { $('npTelegram').checked = st.notifyPrefs.telegram !== false; $('npEmail').checked = st.notifyPrefs.email !== false; $('npSms').checked = st.notifyPrefs.sms !== false; }
     if (st.primaryColor) $('bColor1').value = st.primaryColor;
     if (st.secondaryColor) $('bColor2').value = st.secondaryColor;
     if (st.supportEmail) $('bSupportEmail').value = st.supportEmail;
@@ -353,7 +375,7 @@ async function loadAll() {
   const [bal, stats, orders, devs, tickets] = await Promise.all([
     fetch('/api/balance', { headers: H() }), fetch('/api/stats', { headers: H() }),
     fetch('/api/orders?limit=100' + txQuery(), { headers: H() }), fetch('/api/devices', { headers: H() }), fetch('/api/tickets', { headers: H() })]);
-  if (bal.ok) $('sBalance').textContent = '₹' + (await bal.json()).balance;
+  if (bal.ok) { const b = await bal.json(); $('sBalance').textContent = '₹' + b.balance; $('sAvailable').textContent = '₹' + (b.availableBalance ?? b.balance); }
   if (stats.ok) { const s = await stats.json(); $('sTotal').textContent = '₹' + s.totalCollected; $('sToday').textContent = '₹' + s.collectedToday; $('sMonthly').textContent = '₹' + (s.collectedMonth ?? 0); $('sPaid').textContent = s.paidCount; $('sPending').textContent = s.pendingCount; $('sTxTotal').textContent = s.totalTransactions ?? '—'; $('sFailed').textContent = s.failedCount ?? '—'; }
   drawChart();
   if (orders.ok) { const o = await orders.json(); window._orders = o.orders;
@@ -373,16 +395,24 @@ async function loadAll() {
     $('apiKeys').innerHTML = `<div>API Key: <code>${esc(k.apiKey || '—')}</code></div><div style="margin-top:6px">API Secret: <code>${esc(k.apiSecret || '—')}</code></div><p class="sub" style="margin-top:6px">${esc(k.webhookSecretHint || k.note || '')}</p>`; }
 }
 
+window.sandboxSimulate = async orderId => {
+  const r = await fetch('/api/test/simulate-credit', { method: 'POST', headers: H(), body: JSON.stringify({ orderId }) });
+  const j = await r.json();
+  alert(r.ok ? ('Sandbox result: matched=' + j.matched + ' order=' + j.orderId + '\nYe sirf test credit hai — asli payment SMS/notification se aayega.') : '❌ ' + (j.error || 'Fail'));
+  loadAll();
+};
 $('createPay').onclick = async () => {
   const body = { amount: Number($('amt').value) };
   if ($('moid').value.trim()) body.merchantOrderId = $('moid').value.trim();
+  if ($('mExpiry').value) body.expiryMinutes = Number($('mExpiry').value);
   const r = await fetch('/api/orders', { method: 'POST', headers: H(), body: JSON.stringify(body) });
   const j = await r.json();
   if (!r.ok) { $('payResult').innerHTML = '❌ ' + esc(j.error || 'Fail'); return; }
   const o = j.order;
   $('payResult').innerHTML = `<img class="qr" src="/api/orders/${o.orderId}/qr.png"><br>
     <div style="margin-top:8px">Payment Link: <a href="${j.payUrl}" target="_blank">${location.origin}${j.payUrl}</a><br>
-    Order: <code>${o.orderId}</code> · Amount: <b>₹${o.amount}</b> · Expires: ${esc(o.expiresAt)}</div>`;
+    Order: <code>${o.orderId}</code> · Amount: <b>₹${o.amount}</b> · Expires: ${esc(o.expiresAt)}<br>
+    <button class="sec" style="margin-top:10px" onclick="sandboxSimulate('${o.orderId}')">🧪 Sandbox Test: Payment Simulate Karo (bina asli paise ke)</button></div>`;
   await loadAll();
 };
 $('exportCsv').onclick = async () => {
@@ -449,7 +479,7 @@ $('bLogoFile').onchange = () => { const f = $('bLogoFile').files[0]; if (!f) ret
   const r = new FileReader(); r.onload = () => { browserLogo = r.result; $('bLogoPreview').src = browserLogo; $('bLogoPreview').style.display = ''; }; r.readAsDataURL(f); };
 $('saveBrand').onclick = async () => {
   const j = await (await fetch('/api/settings', { method: 'PUT', headers: H(), body: JSON.stringify({
-    brandName: $('bName').value.trim(), primaryColor: $('bColor1').value, secondaryColor: $('bColor2').value,
+    brandName: $('bName').value.trim(), businessName: $('bBiz').value.trim(), legalName: $('bLegal').value.trim(), primaryColor: $('bColor1').value, secondaryColor: $('bColor2').value,
     supportEmail: $('bSupportEmail').value.trim(), supportPhone: $('bSupportPhone').value.trim(), customDomain: $('bDomain').value.trim(),
     welcomeText: $('bWelcome').value.trim(), footerText: $('bFooter').value.trim(), telegramChatId: $('bTelegram').value.trim(),
     logoImage: browserLogo }) })).json();
@@ -478,6 +508,20 @@ async function loadLogs() {
   if (w.ok) { const j = await w.json(); $('whLogsList').innerHTML = (j.logs || []).slice(0, 8).map(x => `${esc(x.orderId)} · ${x.delivered ? '✅ delivered' : '❌ fail'} (${x.attempts} try)`).join('<br>') || 'Koi webhook log nahi'; }
   if (l.ok) { const j = await l.json(); $('loginHistList').innerHTML = (j.history || []).slice(0, 8).map(x => `${esc(x.at.slice(0,19).replace('T',' '))} · ${x.success ? '✅' : '❌'} · ${esc(x.ip || '')}`).join('<br>') || 'Koi login record nahi'; }
 }
+$('regenCredsBtn').onclick = async () => {
+  if (!confirm('Nayi API Key + Secret banayein? Purani keys turant band ho jayengi — website aur Capture APK me nayi lagani hogi.')) return;
+  const r = await fetch('/api/api-keys/regenerate-credentials', { method: 'POST', headers: H(), body: '{}' });
+  const j = await r.json();
+  if (!r.ok) { $('regenMsg').style.color = '#f87171'; $('regenMsg').textContent = '❌ ' + (j.error || 'Fail'); return; }
+  if (j.apiKey) apiKey = j.apiKey;
+  $('regenMsg').innerHTML = '✅ Nayi keys ban gayi:<br>API Key: <code>' + esc(j.apiKey) + '</code><br>API Secret: <code>' + esc(j.apiSecret) + '</code><br>Abhi copy karlo, website me lagao.';
+  loadAll();
+};
+$('saveNotifyPrefs').onclick = async () => {
+  const r = await fetch('/api/settings', { method: 'PUT', headers: H(), body: JSON.stringify({ notifyPrefs: { telegram: $('npTelegram').checked, email: $('npEmail').checked, sms: $('npSms').checked } }) });
+  const j = await r.json();
+  $('npMsg').textContent = r.ok ? '✅ Notification preferences save ho gayi.' : '❌ ' + j.error;
+};
 $('changePwBtn').onclick = async () => {
   const r = await fetch('/api/auth/change-password', { method: 'POST', headers: H(), body: JSON.stringify({ currentPassword: $('pwCurrent').value, newPassword: $('pwNew').value }) });
   const j = await r.json();

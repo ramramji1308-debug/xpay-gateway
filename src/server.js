@@ -186,6 +186,7 @@ function accountSettings(account, db) {
       upiId: p.upiId || UPI_ID,
       merchantName: p.merchantName || MERCHANT_NAME,
       businessName: p.businessName || p.name || BUSINESS_NAME,
+      legalName: p.legalName || '',
       callbackUrl: p.callbackUrl || null,
       qrImage: p.qrImage || null,
       useUploadedQr: Boolean(p.useUploadedQr),
@@ -202,7 +203,7 @@ function accountSettings(account, db) {
       dailyLimit: p.dailyLimit ? Number(p.dailyLimit) : null,
       monthlyLimit: p.monthlyLimit ? Number(p.monthlyLimit) : null,
       permissions: normalizePermissions(p.permissions),
-      notifyPrefs: { telegram: !(p.notifyPrefs && p.notifyPrefs.telegram === false), email: !(p.notifyPrefs && p.notifyPrefs.email === false) },
+      notifyPrefs: { telegram: !(p.notifyPrefs && p.notifyPrefs.telegram === false), email: !(p.notifyPrefs && p.notifyPrefs.email === false), sms: !(p.notifyPrefs && p.notifyPrefs.sms === false) },
       pspProvider: p.pspProvider || '', pspAccountRef: p.pspAccountRef || '', pspMode: p.pspMode || 'disabled',
       telegramChatId: p.telegramChatId || '', footerText: p.footerText || '', welcomeText: p.welcomeText || '',
       upiAccounts: Array.isArray(p.upiAccounts) ? p.upiAccounts : [],
@@ -230,7 +231,7 @@ function accountSettings(account, db) {
     dailyLimit: m.dailyLimit ? Number(m.dailyLimit) : null,
     monthlyLimit: m.monthlyLimit ? Number(m.monthlyLimit) : null,
     permissions: normalizePermissions(null),
-    notifyPrefs: { telegram: !(m.notifyPrefs && m.notifyPrefs.telegram === false), email: !(m.notifyPrefs && m.notifyPrefs.email === false) },
+    notifyPrefs: { telegram: !(m.notifyPrefs && m.notifyPrefs.telegram === false), email: !(m.notifyPrefs && m.notifyPrefs.email === false), sms: !(m.notifyPrefs && m.notifyPrefs.sms === false) },
     pspProvider: m.pspProvider || '', pspAccountRef: m.pspAccountRef || '', pspMode: m.pspMode || 'disabled',
     telegramChatId: m.telegramChatId || '', footerText: m.footerText || '', welcomeText: m.welcomeText || '',
     upiAccounts: Array.isArray(m.upiAccounts) ? m.upiAccounts : [],
@@ -443,12 +444,13 @@ app.put('/api/settings', requireAuth, requirePermission('settings'), (req, res) 
   if (supportPhone !== undefined) patch.supportPhone = String(supportPhone).trim();
   if (customDomain !== undefined) patch.customDomain = String(customDomain).trim();
   if (allowedIps !== undefined) patch.allowedIps = String(allowedIps).trim();
-  if (req.body?.notifyPrefs !== undefined) patch.notifyPrefs = { telegram: req.body.notifyPrefs?.telegram !== false, email: req.body.notifyPrefs?.email !== false };
+  if (req.body?.notifyPrefs !== undefined) patch.notifyPrefs = { telegram: req.body.notifyPrefs?.telegram !== false, email: req.body.notifyPrefs?.email !== false, sms: req.body.notifyPrefs?.sms !== false };
   if (req.body?.pspProvider !== undefined) patch.pspProvider = String(req.body.pspProvider).trim();
   if (req.body?.pspAccountRef !== undefined) patch.pspAccountRef = String(req.body.pspAccountRef).trim();
   if (req.body?.pspMode !== undefined && ['disabled', 'test', 'live'].includes(String(req.body.pspMode))) patch.pspMode = String(req.body.pspMode);
   if (req.body?.settlementCycle !== undefined && ['manual', 'T+0', 'T+1'].includes(String(req.body.settlementCycle))) patch.settlementCycle = String(req.body.settlementCycle);
   if (req.body?.phone !== undefined) patch.phone = String(req.body.phone).trim();
+  if (req.body?.legalName !== undefined) patch.legalName = String(req.body.legalName).trim();
   if (req.body?.lowBalanceThreshold !== undefined) patch.lowBalanceThreshold = Number(req.body.lowBalanceThreshold) || 0;
   if (req.body?.telegramChatId !== undefined) patch.telegramChatId = String(req.body.telegramChatId).trim();
   if (req.body?.footerText !== undefined) patch.footerText = String(req.body.footerText).trim();
@@ -598,7 +600,7 @@ app.get('/health', (_req, res) => {
 
 // 1. Create a payment order / session (5-min expiry, expires old PENDING for same deviceId)
 app.post('/api/orders', requireAuth, requirePermission('createOrder'), (req, res) => {
-  const { amount, note = '', metadata = {}, uniquePaise = true, deviceId = null, merchantOrderId = null, callbackUrl = null, upiAccountId = null } = req.body || {};
+  const { amount, note = '', metadata = {}, uniquePaise = true, deviceId = null, merchantOrderId = null, callbackUrl = null, upiAccountId = null, expiryMinutes: reqExpiryMinutes = null } = req.body || {};
   const parsedAmount = Number(amount);
 
   if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
@@ -668,7 +670,8 @@ app.post('/api/orders', requireAuth, requirePermission('createOrder'), (req, res
 
   const orderId = `XPAY_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
   const createdAtMs = Date.now();
-  const expiresAt = new Date(createdAtMs + ORDER_EXPIRY_MINUTES * 60 * 1000).toISOString();
+  const expiryMins = reqExpiryMinutes ? Math.min(120, Math.max(1, Number(reqExpiryMinutes) || ORDER_EXPIRY_MINUTES)) : ORDER_EXPIRY_MINUTES;
+  const expiresAt = new Date(createdAtMs + expiryMins * 60 * 1000).toISOString();
 
   // Always embed orderId in the UPI note so the credit can be matched by session ID,
   // even when the caller passes a custom note.
@@ -717,6 +720,7 @@ app.post('/api/orders', requireAuth, requirePermission('createOrder'), (req, res
     upiLink: `upi://pay?${upiParams.toString()}`,
     createdAt: new Date(createdAtMs).toISOString(),
     expiresAt,
+    expiryMinutes: expiryMins,
     paidAt: null,
     transactionId: null,
   };
@@ -1099,7 +1103,16 @@ app.get('/api/ledger', requireAuth, (req, res) => {
 app.get('/api/balance', requireAuth, (req, res) => {
   const db = readDb();
   const pid = scopedPartnerId(req) || req.account.id;
-  res.json({ ok: true, partnerId: pid, balance: merchantBalance(db, pid) });
+  const settledTotal = (db.settlements || []).filter((x) => x.partnerId === pid && x.status === 'SETTLED').reduce((a, x) => a + x.amount, 0);
+  const pendingTotal = (db.settlements || []).filter((x) => x.partnerId === pid && x.status === 'PENDING').reduce((a, x) => a + x.amount, 0);
+  const balance = merchantBalance(db, pid);
+  res.json({
+    ok: true, partnerId: pid,
+    balance, totalBalance: balance,
+    availableBalance: Math.round((balance - settledTotal - pendingTotal) * 100) / 100,
+    settledTotal: Math.round(settledTotal * 100) / 100,
+    pendingSettlements: Math.round(pendingTotal * 100) / 100,
+  });
 });
 
 // ---------- Settlements ----------
@@ -1221,6 +1234,19 @@ app.post('/api/orders/:orderId/confirm-bank', requireAuth, requireAdminPerm('fin
 });
 
 // ---------- Apni API credentials ----------
+app.post('/api/api-keys/regenerate-credentials', requireAuth, requirePermission('apiKeys'), (req, res) => {
+  if (req.account.role !== 'partner') {
+    return res.json({ ok: true, note: 'Master credentials Render Environment (.env) se manage hote hain — yahan regenerate nahi hote.' });
+  }
+  const db = readDb();
+  const p = db.partners.find((x) => x.id === req.account.id);
+  if (!p) return res.status(404).json({ ok: false, error: 'Merchant nahi mila' });
+  p.apiKey = crypto.randomBytes(24).toString('hex');
+  p.apiSecret = crypto.randomBytes(32).toString('hex');
+  logAudit(db, req.account, 'CREDENTIALS_REGENERATED', p.id);
+  writeDb(db);
+  res.json({ ok: true, apiKey: p.apiKey, apiSecret: p.apiSecret, note: 'Nayi keys copy karlo — purani keys turant band. Website/app me nayi lagana hoga. Capture APK me bhi nayi API key/device dobara register karna.' });
+});
 app.get('/api/api-keys', requireAuth, (req, res) => {
   const db = readDb();
   if (req.account.role === 'partner') {
