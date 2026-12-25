@@ -322,9 +322,15 @@ async function enter() {
 }
 
 $('loginBtn').onclick = async () => {
-  const r = await fetch('/api/auth/login', { method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ email: $('email').value.trim(), password: $('password').value }) });
-  const j = await r.json();
+  const btn = $('loginBtn'); btn.disabled = true; const oldText = btn.textContent; btn.textContent = 'Login ho raha hai…';
+  msg('⏳ Server se connect ho raha hai… (server jaag raha ho to 1 min lag sakta hai)');
+  let r, j;
+  try {
+    r = await fetch('/api/auth/login', { method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ email: $('email').value.trim(), password: $('password').value }), signal: AbortSignal.timeout(90000) });
+    j = await r.json();
+  } catch(e) { msg('❌ Network error — internet check karo (' + e.message + ')', false); btn.disabled = false; btn.textContent = oldText; return; }
+  btn.disabled = false; btn.textContent = oldText;
   if (!r.ok) { msg('❌ ' + (j.error || 'Login fail'), false); return; }
   if (j.requiresTotp) { tempToken = j.tempToken; $('totpRow').classList.remove('hidden'); msg('🔐 2FA code dalo (Authenticator app wala)'); return; }
   token = j.token; apiKey = ''; myEmail = j.account.email; enter();

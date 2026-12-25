@@ -407,8 +407,8 @@ async function enter() {
   $('app').classList.remove('hidden');
   await loadSettings();
   if (role === 'master') { $('partnersCard').classList.remove('hidden'); $('filterCard').classList.remove('hidden'); $('adminUsersCard').classList.remove('hidden'); $('accountCard').classList.remove('hidden'); await loadPartners(); await loadAdminUsers(); }
-  try { const me = await (await fetch('/api/auth/me', { headers: H() })).json(); if (me.account?.username) $('curLoginId').textContent = me.account.username; } catch(e) {}
   else { $('partnersCard').classList.add('hidden'); $('filterCard').classList.add('hidden'); }
+  try { const me = await (await fetch('/api/auth/me', { headers: H() })).json(); if (me.account?.username) $('curLoginId').textContent = me.account.username; } catch(e) {}
   drawChart();
   startLive();
   await loadData();
@@ -416,16 +416,26 @@ async function enter() {
 }
 
 $('loginBtn').onclick = async () => {
-  const r = await fetch('/api/auth/login', { method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ email: $('email').value.trim(), password: $('password').value }) });
-  const j = await r.json();
-  if (!r.ok) { $('loginMsg').style.color = '#f87171'; $('loginMsg').textContent = '❌ ' + (j.error || 'Login fail'); return; }
-  token = j.token; apiKey = ''; role = j.account.role; myId = j.account.id; myEmail = j.account.email;
-  enter();
+  const btn = $('loginBtn'); btn.disabled = true; const oldText = btn.textContent; btn.textContent = 'Login ho raha hai… (server jag raha ho to 1 min lag sakta hai)';
+  $('loginMsg').style.color = '#7dd3fc'; $('loginMsg').textContent = '⏳ Server se connect ho raha hai…';
+  try {
+    const r = await fetch('/api/auth/login', { method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ email: $('email').value.trim(), password: $('password').value }), signal: AbortSignal.timeout(90000) });
+    const j = await r.json();
+    if (!r.ok) { $('loginMsg').style.color = '#f87171'; $('loginMsg').textContent = '❌ ' + (j.error || 'Login fail'); return; }
+    token = j.token; apiKey = ''; role = j.account.role; myId = j.account.id; myEmail = j.account.email;
+    enter();
+  } catch (e) {
+    $('loginMsg').style.color = '#f87171';
+    $('loginMsg').textContent = '❌ Network error — internet check karo. Server soya ho to 1 minute ruk ke dobara dabao. (' + e.message + ')';
+  } finally { btn.disabled = false; btn.textContent = oldText; }
 };
 $('keyBtn').onclick = async () => {
+  $('loginMsg').style.color = '#7dd3fc'; $('loginMsg').textContent = '⏳ Check ho raha hai…';
   apiKey = $('apiKeyInput').value.trim(); token = '';
-  const r = await fetch('/api/auth/me', { headers: H() });
+  let r;
+  try { r = await fetch('/api/auth/me', { headers: H(), signal: AbortSignal.timeout(90000) }); }
+  catch(e) { $('loginMsg').style.color = '#f87171'; $('loginMsg').textContent = '❌ Network error — internet check karo (' + e.message + ')'; return; }
   if (!r.ok) { $('loginMsg').style.color = '#f87171'; $('loginMsg').textContent = '❌ API key galat hai'; return; }
   const j = await r.json(); role = j.account.role; myId = j.account.id; myEmail = j.account.email;
   enter();
