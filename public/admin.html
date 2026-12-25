@@ -83,7 +83,7 @@
 </head>
 <body>
 <div class="wrap">
-  <aside class="sidebar">
+  <aside class="sidebar hidden" id="sidebar">
     <div class="brand"><span>💳 XPAY</span><button class="menuBtn" id="menuBtn" type="button">☰ Menu</button></div>
     <nav>
       <a href="#topStats">🏠 Dashboard</a>
@@ -404,6 +404,7 @@ function clearSession() { try { localStorage.removeItem('xpay_admin'); } catch(e
 
 function showUserBar() {
   $('loginCard').classList.add('hidden');
+  $('sidebar').classList.remove('hidden');
   $('userBar').classList.remove('hidden');
   $('avatarTx').textContent = (myEmail || 'X')[0].toUpperCase();
   $('userName').textContent = myEmail;
@@ -452,7 +453,8 @@ $('keyBtn').onclick = async () => {
 };
 $('logoutBtn').onclick = () => {
   token = ''; apiKey = ''; role = ''; clearSession();
-  $('userBar').classList.add('hidden'); $('app').classList.add('hidden'); $('accountCard').classList.add('hidden'); $('loginCard').classList.remove('hidden');
+  $('userBar').classList.add('hidden'); $('app').classList.add('hidden'); $('accountCard').classList.add('hidden'); $('sidebar').classList.add('hidden'); $('loginCard').classList.remove('hidden');
+  document.querySelector('.sidebar').classList.remove('opennav'); if ($('menuBtn')) $('menuBtn').textContent = '☰ Menu';
   $('accMsg').textContent = ''; $('accCurPw').value = ''; $('accNewPw').value = ''; $('accNewUser').value = '';
   $('curLoginId').textContent = '—';
   $('loginMsg').style.color = '#4ade80'; $('loginMsg').textContent = '✅ Logout ho gaya.';
