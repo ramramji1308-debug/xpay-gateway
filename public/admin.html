@@ -442,7 +442,9 @@ $('keyBtn').onclick = async () => {
 };
 $('logoutBtn').onclick = () => {
   token = ''; apiKey = ''; role = ''; clearSession();
-  $('userBar').classList.add('hidden'); $('app').classList.add('hidden'); $('loginCard').classList.remove('hidden');
+  $('userBar').classList.add('hidden'); $('app').classList.add('hidden'); $('accountCard').classList.add('hidden'); $('loginCard').classList.remove('hidden');
+  $('accMsg').textContent = ''; $('accCurPw').value = ''; $('accNewPw').value = ''; $('accNewUser').value = '';
+  $('curLoginId').textContent = '—';
   $('loginMsg').style.color = '#4ade80'; $('loginMsg').textContent = '✅ Logout ho gaya.';
 };
 
