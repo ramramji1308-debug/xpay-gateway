@@ -20,7 +20,17 @@
   .sidebar a{display:flex;align-items:center;gap:9px;color:#cbd5e1;text-decoration:none;padding:10px 12px;border-radius:11px;font-size:14px;font-weight:600;margin:2px 0}
   .sidebar a:hover{background:rgba(99,102,241,.25);color:#fff}
   .sidebar .foot{border-top:1px solid rgba(148,163,184,.25);margin-top:12px;padding:12px 10px 2px;font-size:12px;color:#94a3b8}
-  @media (max-width:820px){ .wrap{flex-direction:column} .sidebar{width:100%;flex:none;position:static} .sidebar nav{display:flex;overflow-x:auto;gap:6px} .sidebar a{white-space:nowrap} .sidebar .foot{display:none} }
+  .menuBtn{display:none}
+  @media (max-width:820px){
+    .wrap{flex-direction:column;padding:12px 10px 32px}
+    .sidebar{width:100%;flex:none;position:static;padding:10px 12px;border-radius:14px}
+    .sidebar .brand{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 4px}
+    .menuBtn{display:inline-block;padding:7px 13px;font-size:13px;background:rgba(99,102,241,.35);border:1px solid rgba(148,163,184,.4);box-shadow:none}
+    .sidebar nav{display:none}
+    .sidebar.opennav nav{display:flex;flex-direction:column;gap:3px;margin-top:10px;padding-top:8px;border-top:1px solid rgba(148,163,184,.25)}
+    .sidebar a{margin:0;padding:9px 11px;font-size:14px;background:rgba(148,163,184,.07)}
+    .sidebar .foot{display:none}
+  }
   .hero{background:linear-gradient(120deg,#4f46e5,#9333ea 55%,#db2777);background-size:200% 200%;animation:bgShift 9s ease infinite;border-radius:20px;padding:22px 20px;box-shadow:0 12px 40px rgba(79,70,229,.45)}
   .hero h1{margin:0;font-size:30px;letter-spacing:.5px}
   .hero p{margin:6px 0 0;opacity:.92;font-size:14px}
@@ -74,7 +84,7 @@
 <body>
 <div class="wrap">
   <aside class="sidebar">
-    <div class="brand">💳 XPAY</div>
+    <div class="brand"><span>💳 XPAY</span><button class="menuBtn" id="menuBtn" type="button">☰ Menu</button></div>
     <nav>
       <a href="#topStats">🏠 Dashboard</a>
       <a href="#partnersCard">🤝 Merchants</a>
@@ -794,6 +804,16 @@ function startLive() {
   } catch(e) {}
   setInterval(() => { if ($('liveToggle')?.checked && !$('app').classList.contains('hidden')) loadData(); }, 15000);
 }
+
+// mobile menu toggle
+(() => {
+  const sbEl = document.querySelector('.sidebar'), btnEl = document.getElementById('menuBtn');
+  if (!sbEl || !btnEl) return;
+  btnEl.onclick = () => { const open = sbEl.classList.toggle('opennav'); btnEl.textContent = open ? '✕ Band karo' : '☰ Menu'; };
+  sbEl.querySelectorAll('nav a').forEach(a => a.addEventListener('click', () => {
+    if (window.matchMedia('(max-width:820px)').matches) { sbEl.classList.remove('opennav'); btnEl.textContent = '☰ Menu'; }
+  }));
+})();
 
 // Purana login yaad hai to seedha panel kholo
 try {
