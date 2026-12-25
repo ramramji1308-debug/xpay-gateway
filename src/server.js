@@ -54,9 +54,20 @@ app.use((req, res, next) => {
 
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'admin@famgateway.local').toLowerCase();
 const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || '').trim().toLowerCase(); // vaikalpik master login id (jaise "Jaat")
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+// Render free jaisi hosts par disk reset hone par bhi default master login bana rahe,
+// isliye built-in scrypt hash (plaintext password code me nahi hai). ADMIN_PASSWORD env
+// set karte hi ye fallback band ho jata hai aur env wala password chalta hai.
+const DEFAULT_MASTER_PASSWORD_HASH = '0223301f8ee6af2d0797abf273030c62:7c2e2eaa65f7bb9e2e3009a24daf1f59b8f10bbd31aa7d9affd414ffa7aa08da6af7e46cd959807553ee08cdf2b85f7d023873c515eeff65c2c44581ab05844b';
+const DEFAULT_MASTER_USERNAME = 'jaat'; // login id: Jaat (case-insensitive)
+function masterPasswordOk(db, password) {
+  const stored = db?.masterSettings?.passwordHash;
+  if (stored) return verifyPassword(password, stored);
+  if (ADMIN_PASSWORD) return password === ADMIN_PASSWORD;
+  return verifyPassword(password, DEFAULT_MASTER_PASSWORD_HASH);
+}
 if (!process.env.ADMIN_PASSWORD) {
-  console.warn('WARNING: ADMIN_PASSWORD set nahi hai — default "admin123" chalega. Production se pehle .env me ADMIN_PASSWORD + AUTH_SECRET badlo!');
+  console.warn('WARNING: ADMIN_PASSWORD env set nahi hai — built-in default master login chalega. Production se pehle ADMIN_PASSWORD + AUTH_SECRET env set karo!');
 }
 
 // Global rate limiting (per IP): /api 600/min, login 20/min
@@ -375,8 +386,8 @@ app.post('/api/auth/login', (req, res) => {
   }
 
   const db0 = readDb();
-  const masterHashOk = db0.masterSettings?.passwordHash ? verifyPassword(password, db0.masterSettings.passwordHash) : (password === ADMIN_PASSWORD);
-  const masterIds = [ADMIN_EMAIL, ADMIN_USERNAME, db0.masterSettings?.username].filter(Boolean);
+  const masterHashOk = masterPasswordOk(db0, password);
+  const masterIds = [ADMIN_EMAIL, ADMIN_USERNAME, DEFAULT_MASTER_USERNAME, db0.masterSettings?.username].filter(Boolean);
   if (masterIds.includes(email) && masterHashOk) {
     if (db0.masterSettings?.totpEnabled && db0.masterSettings?.totpSecret) {
       const tempToken = makeToken({ sub: 'master', role: 'master-totp', email });
@@ -411,7 +422,7 @@ app.post('/api/auth/login', (req, res) => {
 app.get('/api/auth/me', requireAuth, (req, res) => {
   const db = readDb();
   const { qrImage, ...settings } = accountSettings(req.account, db);
-  res.json({ ok: true, account: { id: req.account.id, role: req.account.role, email: req.account.email, username: req.account.role === 'master' ? (db.masterSettings?.username || ADMIN_USERNAME || ADMIN_EMAIL) : undefined }, settings: { ...settings, hasQrImage: Boolean(qrImage) } });
+  res.json({ ok: true, account: { id: req.account.id, role: req.account.role, email: req.account.email, username: req.account.role === 'master' ? (db.masterSettings?.username || ADMIN_USERNAME || DEFAULT_MASTER_USERNAME) : undefined }, settings: { ...settings, hasQrImage: Boolean(qrImage) } });
 });
 
 app.post('/api/auth/refresh', requireAuth, (req, res) => {
@@ -1466,7 +1477,7 @@ app.post('/api/auth/change-password', requireAuth, (req, res) => {
     writeDb(db);
     return res.json({ ok: true });
   }
-  const currentOk = db.masterSettings?.passwordHash ? verifyPassword(current, db.masterSettings.passwordHash) : current === ADMIN_PASSWORD;
+  const currentOk = masterPasswordOk(db, current);
   if (!currentOk) return res.status(401).json({ ok: false, error: 'Purana password galat hai' });
   db.masterSettings ||= {};
   db.masterSettings.passwordHash = hashPassword(next);
@@ -1481,7 +1492,7 @@ app.put('/api/auth/username', requireAuth, (req, res) => {
   const newUsername = String(req.body?.newUsername || '').trim().toLowerCase();
   if (!/^[a-z0-9_.\-]{3,32}$/.test(newUsername)) return res.status(400).json({ ok: false, error: 'Username 3-32 character hona chahiye (letters, numbers, . _ -)' });
   const db = readDb();
-  const currentOk = db.masterSettings?.passwordHash ? verifyPassword(current, db.masterSettings.passwordHash) : current === ADMIN_PASSWORD;
+  const currentOk = masterPasswordOk(db, current);
   if (!currentOk) return res.status(401).json({ ok: false, error: 'Current password galat hai' });
   db.masterSettings ||= {};
   db.masterSettings.username = newUsername;

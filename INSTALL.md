@@ -36,7 +36,7 @@ Nginx, domain aur HTTPS ke steps: `DEPLOY-VPS.md`
 
 ## Pehla setup (5 minute)
 
-1. `/admin` login karo (email + password)
+1. `/admin` login karo — default master login `Jaat` / `Jaat@1307` (env `ADMIN_PASSWORD` set karte hi wahi password chalega; panel ke Admin Account card se bhi badal sakte ho)
 2. **QR/UPI Settings** me apna asal UPI ID dal ke Save karo (sample `yourname@fam` par paise nahi aayenge)
 3. **Partners** se pehla merchant banao — uski API key copy karke rakho
 4. Merchant panel me usi email se login karke dekho (`/merchant`)

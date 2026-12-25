@@ -43,7 +43,7 @@ payment aggregation without the required authorization and legal structure.
 
 ## Production checklist
 
-- [ ] Set strong `API_KEY`, `ADMIN_PASSWORD`, `AUTH_SECRET`, `ENCRYPTION_KEY` in hosting env (never commit `.env`)
+- [ ] Set strong `API_KEY`, `ADMIN_PASSWORD`, `AUTH_SECRET`, `ENCRYPTION_KEY` in hosting env (never commit `.env`). Jab tak `ADMIN_PASSWORD` env set nahi, fresh DB par built-in default master login (`Jaat` / panel me bataya password — sirf scrypt hash code me hai) chalta hai; production me env set karke usse override karo.
 - [ ] Serve only over HTTPS (Render/VPS+Nginx TLS)
 - [ ] Set `PSP_WEBHOOK_SECRET` and complete PSP integration before treating evidence-paid orders as settled
 - [ ] Enable Telegram/Email/SMS alerts with real provider keys
